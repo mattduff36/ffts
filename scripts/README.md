@@ -4,6 +4,8 @@ This directory contains production bootstrap, database migration, verification, 
 
 ## Main Commands
 
+Direct Vercel source deployments use the root `.vercelignore` to exclude local environment files, saved authentication state, private client material and generated evidence. Before an explicitly authorised direct deployment, inspect `vercel deploy --dry --json` for the already linked FFTS project and confirm those paths are absent. Do not assume Git's ignore rules protect a CLI upload. Keep production environment configuration on Vercel; do not upload local development environment files or a locally built development bundle. Existing finalise and production migration gates still apply. A deployment request does not change the repository's separate explicit GitHub-push wording requirement.
+
 ```bash
 npm run forest:bootstrap-production
 npm run db:baseline

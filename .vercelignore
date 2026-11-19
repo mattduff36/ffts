@@ -14,6 +14,11 @@
 /reports
 /backups
 /data
+/output
+/FFTS-Cursor-Scheduling-Concurrency-Planning-Pack
+/ffts.code-workspace
+/supabase/.temp
+/app/api/quotes/assist
 *.pem
 *.bak
 *.log

@@ -2,6 +2,29 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1126.4.0
+
+**GIT COMMIT MESSAGE**
+`feat(quotes): add job finance reports and dated workflow tracking`
+
+**PUSHED AT**
+2026-11-19T00:47:23.353Z
+
+**WHAT CHANGED**
+Exclude private local files from source uploads. Add job finance reports and dated workflow tracking.
+
+**VERSION HISTORY DETAILS**
+- Added job finance reports and dated workflow tracking, with changes to background routes, app screens, shared logic, and automated tests.
+- Updated data storage, with changes to shared typing, automated tests, and data storage.
+- Updated reports, with changes to background routes and app screens.
+- Updated actions, with changes to app screens and automated tests.
+- Updated help and FAQ, with changes to documentation.
+- Updated projects, with changes to app screens.
+
+**COMMITS IN THIS RELEASE**
+- `fix(deploy): exclude private local files from source uploads`
+- `feat(quotes): add job finance reports and dated workflow tracking`
+
 ## 1126.3.0
 
 **GIT COMMIT MESSAGE**

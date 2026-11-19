@@ -1,5 +1,29 @@
 [
   {
+    "version": "1126.4.0",
+    "updateKind": "major",
+    "title": "Quotes update",
+    "description": "Exclude private local files from source uploads. Add job finance reports and dated workflow tracking.",
+    "summary": "Exclude private local files from source uploads. Add job finance reports and dated workflow tracking.",
+    "details": [
+      "Added job finance reports and dated workflow tracking, with changes to background routes, app screens, shared logic, and automated tests.",
+      "Updated data storage, with changes to shared typing, automated tests, and data storage.",
+      "Updated reports, with changes to background routes and app screens.",
+      "Updated actions, with changes to app screens and automated tests.",
+      "Updated help and FAQ, with changes to documentation.",
+      "Updated projects, with changes to app screens."
+    ],
+    "areas": [
+      "Quotes",
+      "Exclude private local files from source uploads. Add job finance reports",
+      "Dated workflow tracking"
+    ],
+    "areaKeys": [
+      "quotes"
+    ],
+    "pushedAt": "2026-11-19T00:47:23.353Z"
+  },
+  {
     "version": "1126.3.0",
     "updateKind": "major",
     "title": "App screens update",

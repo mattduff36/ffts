@@ -2,6 +2,25 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1126.4.1
+
+**GIT COMMIT MESSAGE**
+`fix(deploy): anchor exclusions to preserve application report routes`
+
+**PUSHED AT**
+2026-11-19T01:13:24.149Z
+
+**WHAT CHANGED**
+Omit remaining local audit artifacts. Anchor exclusions to preserve application report routes.
+
+**VERSION HISTORY DETAILS**
+- Omit remaining local audit artifacts.
+- Anchor exclusions to preserve application report routes.
+
+**COMMITS IN THIS RELEASE**
+- `fix(deploy): omit remaining local audit artifacts`
+- `fix(deploy): anchor exclusions to preserve application report routes`
+
 ## 1126.4.0
 
 **GIT COMMIT MESSAGE**

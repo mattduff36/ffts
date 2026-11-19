@@ -1,5 +1,19 @@
 [
   {
+    "version": "1126.4.1",
+    "updateKind": "minor",
+    "title": "Deploy improvements",
+    "description": "Omit remaining local audit artifacts. Anchor exclusions to preserve application report routes.",
+    "summary": "Omit remaining local audit artifacts. Anchor exclusions to preserve application report routes.",
+    "details": [
+      "Omit remaining local audit artifacts.",
+      "Anchor exclusions to preserve application report routes."
+    ],
+    "areas": [],
+    "areaKeys": [],
+    "pushedAt": "2026-11-19T01:13:24.149Z"
+  },
+  {
     "version": "1126.4.0",
     "updateKind": "major",
     "title": "Quotes update",

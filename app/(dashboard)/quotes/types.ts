@@ -351,7 +351,7 @@ export interface Quote {
     remainingBalance: number;
     availableToRequest: number;
     lastInvoiceAt: string | null;
-    status: 'not_invoiced' | 'ready_to_invoice' | 'partially_invoiced' | 'invoiced';
+    status: 'not_invoiced' | 'ready_to_invoice' | 'partially_invoiced' | 'invoiced' | 'no_charge' | 'unpriced';
   };
 }
 

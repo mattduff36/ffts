@@ -262,16 +262,17 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Only unprocessed pending invoice requests can be retracted.' }, { status: 400 });
     }
 
-    const { error: updateError } = await supabase
+    const { data: cancelledRequest, error: updateError } = await supabase
       .from('quote_invoice_requests')
       .update({ status: 'cancelled' })
       .eq('id', invoiceRequest.id)
-      .eq('quote_id', id)
-      .eq('status', 'pending');
+      .eq('quote_id', invoiceRequest.quote_id)
+      .eq('status', 'pending')
+      .select('id')
+      .maybeSingle();
 
-    if (updateError) {
-      throw updateError;
-    }
+    if (updateError) throw updateError;
+    if (!cancelledRequest) return NextResponse.json({ error: 'This request changed. Reload the quote.' }, { status: 409 });
 
     const refreshedBundle = await fetchQuoteBundle(admin, id);
     await appendQuoteTimelineEvent(admin, {

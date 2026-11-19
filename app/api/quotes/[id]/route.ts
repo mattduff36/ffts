@@ -581,14 +581,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         );
       }
 
-      const nextStatus = current.quote.status === 'po_received' ? 'in_progress' : current.quote.status;
+      const nextStatus = current.quote.status;
       const { error } = await supabase
         .from('quotes')
         .update({
           start_date: normalizeOptionalString(quoteUpdates.start_date),
           start_alert_days: normalizedStartAlertDays,
           status: nextStatus,
-          started: Boolean(normalizeOptionalString(quoteUpdates.start_date)),
           updated_by: user.id,
         })
         .eq('id', id);
@@ -608,6 +607,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         toStatus: nextStatus,
         actorUserId: user.id,
       });
+    } else if (action === 'mark_started') {
+      if (current.quote.status !== 'po_received') return NextResponse.json({ error: 'Only accepted jobs can be started.' }, { status: 400 });
+      const { error } = await supabase.from('quotes').update({ status: 'in_progress', started: true, updated_by: user.id }).eq('id', id);
+      if (error) throw error;
+      await appendQuoteTimelineEvent(admin, { quoteId: id, quoteThreadId: current.quote.quote_thread_id, quoteReference: current.quote.quote_reference, eventType: 'work_started', title: 'Work started', fromStatus: current.quote.status, toStatus: 'in_progress', actorUserId: user.id });
     } else if (action === 'mark_complete') {
       const completionStatus = quoteUpdates.completion_status || 'approved_in_full';
       const status = completionStatus === 'approved_in_part' ? 'completed_part' : 'completed_full';
@@ -723,7 +727,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         manager_email: isDuplicate ? duplicateManagerEmail : current.quote.manager_email,
         signoff_name: isDuplicate ? duplicateSignoffName : current.quote.signoff_name,
         signoff_title: isDuplicate ? duplicateSignoffTitle : current.quote.signoff_title,
-        status: 'draft',
+        status: isDuplicate ? 'draft' : current.quote.status,
         return_comments: null,
         returned_at: null,
         approved_at: null,
@@ -735,9 +739,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         po_value: null,
         po_received_at: null,
         rams_requested_at: null,
-        started: false,
+        started: isDuplicate ? false : current.quote.started,
+        started_at: isDuplicate ? null : current.quote.started_at,
+        completed_at: isDuplicate ? null : current.quote.completed_at,
+        no_charge_reason: null,
         start_alert_sent_at: null,
-        completion_status: 'not_completed',
+        completion_status: isDuplicate ? 'not_completed' : current.quote.completion_status,
         completion_comments: null,
         commercial_status: 'open',
         closed_at: null,
@@ -746,8 +753,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         last_invoice_at: null,
         sage_posted_at: isDuplicate ? null : current.quote.sage_posted_at,
         sage_posted_by: isDuplicate ? null : current.quote.sage_posted_by,
-        accepted: false,
-        accepted_at: null,
+        accepted: isDuplicate ? false : current.quote.accepted,
+        accepted_at: isDuplicate ? null : current.quote.accepted_at,
         invoiced_at: null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),

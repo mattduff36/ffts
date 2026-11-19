@@ -5380,6 +5380,9 @@ export type Database = {
       }
       quotes: {
         Row: {
+          started_at: string | null
+          completed_at: string | null
+          no_charge_reason: string | null
           id: string
           quote_reference: string
           customer_id: string
@@ -5450,6 +5453,9 @@ export type Database = {
           sage_posted_by: string | null
         }
         Insert: {
+          started_at?: string | null
+          completed_at?: string | null
+          no_charge_reason?: string | null
           id?: string
           quote_reference: string
           customer_id: string
@@ -5520,6 +5526,9 @@ export type Database = {
           sage_posted_by?: string | null
         }
         Update: {
+          started_at?: string | null
+          completed_at?: string | null
+          no_charge_reason?: string | null
           id?: string
           quote_reference?: string
           customer_id?: string

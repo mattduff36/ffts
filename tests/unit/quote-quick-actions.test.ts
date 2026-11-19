@@ -87,6 +87,11 @@ function buildQuote(overrides: Partial<Quote> = {}): Quote {
 }
 
 describe('quote quick actions', () => {
+  it('allows editing a latest revision while retaining accepted job progress', () => {
+    expect(canEditQuote(buildQuote({status:'in_progress',revision_number:1}))).toBe(true);
+    expect(canEditQuote(buildQuote({status:'in_progress',revision_number:0}))).toBe(false);
+    expect(canEditQuote(buildQuote({status:'in_progress',revision_number:1,commercial_status:'closed'}))).toBe(false);
+  });
   it('prefers the quote attention email over the customer contact email', () => {
     expect(getQuoteRecipientEmail(buildQuote())).toBe('alex@example.com');
     expect(getQuoteRecipientEmail(buildQuote({

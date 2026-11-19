@@ -766,11 +766,12 @@ export function ProjectNumbersTab({
         >
           <DialogHeader>
             <DialogTitle>
-              {actionMode === 'link' ? 'Add Costs to Existing Quote' : 'Create Quote from Project Number'}
+              {actionMode === 'link' ? 'Add Chargeable Items to Existing Quote' : 'Create Quote from Project Number'}
             </DialogTitle>
           </DialogHeader>
           {activeProject ? (
             <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">This adds selling-price items and changes the customer’s quote total. To assign actual job expenses without changing the quote, use Reports → Quotes → Job finance review.</p>
               <div className="rounded-md border border-border bg-muted/30 p-3 text-sm">
                 <p className="font-mono font-semibold text-amber-600 dark:text-amber-300">{activeProject.project_reference}</p>
                 <p className="text-slate-400">{activeProject.title}</p>

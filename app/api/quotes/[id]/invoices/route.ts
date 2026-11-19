@@ -1,4 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { persistQuoteInvoice } from '@/lib/server/quote-invoice-entry';
+import { canManageQuoteSage } from '@/lib/server/quote-sage-access';
+import { canEffectiveRoleUseModuleLevel } from '@/lib/utils/rbac';
+import { FinanceInputError } from '@/lib/server/job-finance';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
@@ -62,6 +66,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const sensitiveAccessResponse = await requireSensitiveModuleAccess('quotes');
     if (sensitiveAccessResponse) return sensitiveAccessResponse;
+    if (!await canManageQuoteSage() && !await canEffectiveRoleUseModuleLevel('quotes', 4)) {
+      return NextResponse.json({ error: 'Accounts or Quotes manager access required.' }, { status: 403 });
+    }
 
     const body = await request.json() as {
       invoice_request_id?: string;
@@ -193,98 +200,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const { data: invoice, error: invoiceError } = await supabase
-      .from('quote_invoices')
-      .insert({
-        quote_id: id,
-        invoice_request_id: linkedRequest?.id || null,
-        invoice_number: normalizedInvoiceNumber,
-        invoice_date: normalizedInvoiceDate,
-        amount: normalizedAmount,
-        invoice_scope: normalizedInvoiceScope,
-        comments: normalizedComments,
-        created_by: user.id,
-      })
-      .select()
-      .single();
-
-    if (invoiceError || !invoice) throw invoiceError;
-
-    if (body.allocations?.length) {
-      const { error: allocationError } = await supabase
-        .from('quote_invoice_allocations')
-        .insert(
-          body.allocations.map(allocation => ({
-            quote_invoice_id: invoice.id,
-            quote_line_item_id: allocation.quote_line_item_id || null,
-            quantity_invoiced: allocation.quantity_invoiced ?? null,
-            amount_invoiced: allocation.amount_invoiced,
-            comments: allocation.comments || null,
-          }))
-        );
-
-      if (allocationError) throw allocationError;
-    }
-
-    if (linkedRequest) {
-      const fulfilledAt = new Date().toISOString();
-      const { error: requestUpdateError } = await supabase
-        .from('quote_invoice_requests')
-        .update({
-          status: 'fulfilled',
-          fulfilled_invoice_id: invoice.id,
-          fulfilled_by: user.id,
-          fulfilled_at: fulfilledAt,
-        })
-        .eq('id', linkedRequest.id)
-        .eq('status', 'pending');
-
-      if (requestUpdateError) {
-        await admin
-          .from('quote_invoices')
-          .delete()
-          .eq('id', invoice.id);
-
-        throw requestUpdateError;
-      }
-    }
-
-    const bundleAfterInsert = await fetchQuoteBundle(admin, id);
-    const isFullyInvoiced = bundleAfterInsert.invoiceSummary.remainingBalance <= 0;
-
-    const { error: quoteUpdateError } = await supabase
-      .from('quotes')
-      .update({
-        invoice_number: invoice.invoice_number,
-        invoice_notes: invoice.comments,
-        last_invoice_at: invoice.invoice_date,
-        invoiced_at: isFullyInvoiced ? new Date().toISOString() : bundleBeforeInsert.quote.invoiced_at,
-        updated_by: user.id,
-      })
-      .eq('id', id);
-
-    if (quoteUpdateError) {
-      // Best-effort compensation: remove the invoice we just created so the quote
-      // does not end up with invoice rows but unchanged status metadata.
-      await admin
-        .from('quote_invoices')
-        .delete()
-        .eq('id', invoice.id);
-
-      if (linkedRequest) {
-        await admin
-          .from('quote_invoice_requests')
-          .update({
-            status: 'pending',
-            fulfilled_invoice_id: null,
-            fulfilled_by: null,
-            fulfilled_at: null,
-          })
-          .eq('id', linkedRequest.id);
-      }
-
-      throw quoteUpdateError;
-    }
+    const invoice = await persistQuoteInvoice({
+      quoteId: id, actorId: user.id, number: normalizedInvoiceNumber, date: normalizedInvoiceDate,
+      amount: normalizedAmount, scope: normalizedInvoiceScope, comments: normalizedComments,
+      requestId: linkedRequest?.id || null, allocations: body.allocations,
+    });
 
     const refreshedBundle = await fetchQuoteBundle(admin, id);
     await appendQuoteTimelineEvent(admin, {
@@ -302,7 +222,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       toStatus: bundleBeforeInsert.quote.status,
       actorUserId: user.id,
       createdAt: invoice.created_at,
-    });
+    }).catch(error => console.error('Invoice saved; timeline update failed:', error));
 
     const managerRecipientId = refreshedBundle.quote.requester_id || linkedRequest?.requested_by || null;
     const additionalRecipientIds = await getQuoteInvoiceNotificationRecipientIds(admin, 'invoice_added', [
@@ -356,6 +276,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       invoice_summary: refreshedBundle.invoiceSummary,
     }, { status: 201 });
   } catch (error) {
+    if (error instanceof FinanceInputError) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('Error adding quote invoice:', error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Unable to add this invoice right now.' },

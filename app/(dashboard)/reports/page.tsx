@@ -1,5 +1,7 @@
 'use client';
 
+import { JobFinancePanel } from './JobFinancePanel';
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -849,6 +851,7 @@ function ReportsContent() {
                 onSetLastMonth={setLastMonth}
                 onSetThisMonth={setThisMonth}
               />
+              <JobFinancePanel dateFrom={dateFrom} dateTo={dateTo} />
               {QUOTE_REPORTS.map((report) => (
                 <ReportActionCard
                   key={report.endpoint}

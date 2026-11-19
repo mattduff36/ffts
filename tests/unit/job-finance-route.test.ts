@@ -1,0 +1,21 @@
+import { beforeEach,describe,it,expect,vi } from 'vitest';
+import { NextRequest,NextResponse } from 'next/server';
+const mocks=vi.hoisted(()=>({user:{id:'actor'} as {id:string}|null,reports:true,denied:null as NextResponse|null,manager:false,accounts:false,load:vi.fn(),save:vi.fn()}));
+vi.mock('@/lib/supabase/server',()=>({createClient:async()=>({auth:{getUser:async()=>({data:{user:mocks.user},error:null})}})}));
+vi.mock('@/lib/server/sensitive-module-access',()=>({requireSensitiveModuleAccess:async()=>mocks.denied}));
+vi.mock('@/lib/utils/rbac',()=>({canEffectiveRoleAccessModule:async()=>mocks.reports,canEffectiveRoleUseModuleLevel:async()=>mocks.manager}));
+vi.mock('@/lib/server/quote-sage-access',()=>({canManageQuoteSage:async()=>mocks.accounts}));
+vi.mock('@/lib/server/job-finance',()=>({loadJobFinanceSources:mocks.load,saveJobFinanceAction:mocks.save,FinanceInputError:class extends Error{}}));
+import { GET,POST } from '@/app/api/reports/quotes/finance/route';
+beforeEach(()=>{vi.clearAllMocks();mocks.user={id:'actor'};mocks.reports=true;mocks.denied=null;mocks.manager=false;mocks.accounts=false;mocks.load.mockResolvedValue({quotes:[],history:[],invoices:[],costs:[],labour:[],rates:[]});mocks.save.mockResolvedValue(undefined);});
+const get=()=>new NextRequest('http://localhost/api/reports/quotes/finance?dateTo=2026-11-18');
+const post=()=>new NextRequest('http://localhost/api/reports/quotes/finance',{method:'POST',body:JSON.stringify({action:'cost'})});
+describe('finance endpoint permissions and exports',()=>{
+  it('requires authentication before database access',async()=>{mocks.user=null;expect((await GET(get())).status).toBe(401);expect(mocks.load).not.toHaveBeenCalled();});
+  it('requires Reports permission',async()=>{mocks.reports=false;expect((await GET(get())).status).toBe(403);expect(mocks.load).not.toHaveBeenCalled();});
+  it('honours Quotes sensitive PIN access',async()=>{mocks.denied=NextResponse.json({error:'PIN required'},{status:428});expect((await GET(get())).status).toBe(428);expect(mocks.load).not.toHaveBeenCalled();});
+  it('denies writes from a report viewer',async()=>{expect((await POST(post())).status).toBe(403);expect(mocks.save).not.toHaveBeenCalled();});
+  it('allows Accounts writes after permission checks',async()=>{mocks.accounts=true;expect((await POST(post())).status).toBe(200);expect(mocks.save).toHaveBeenCalledWith({action:'cost'},'actor');});
+  it('rejects invalid dates before database access',async()=>{expect((await GET(new NextRequest('http://localhost/api/reports/quotes/finance?dateTo=2026-02-30'))).status).toBe(400);expect(mocks.load).not.toHaveBeenCalled();});
+  it('returns private JSON and a valid Excel workbook even when empty',async()=>{const json=await GET(get());expect(json.headers.get('Cache-Control')).toBe('private, no-store');expect(await json.json()).toMatchObject({rows:[],exceptions:[],canEdit:false});const excel=await GET(new NextRequest(get().url+'&format=xlsx'));expect(excel.status).toBe(200);expect(excel.headers.get('Content-Type')).toContain('spreadsheetml');expect(new Uint8Array(await excel.arrayBuffer()).slice(0,2)).toEqual(new Uint8Array([80,75]));});
+});

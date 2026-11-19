@@ -232,8 +232,9 @@ export async function GET(request: NextRequest) {
           quote.id,
           getInvoiceSummary({
             total: Number(quote.total || 0),
-            invoices: invoicesByQuoteId.get(quote.id) || [],
-            invoiceRequests: invoiceRequestsByQuoteId.get(quote.id) || [],
+            noChargeReason: quote.no_charge_reason,
+            invoices: quote.is_latest_version ? allVisibleQuotes.filter(version => version.quote_thread_id === quote.quote_thread_id).flatMap(version => invoicesByQuoteId.get(version.id) || []) : invoicesByQuoteId.get(quote.id) || [],
+            invoiceRequests: quote.is_latest_version ? allVisibleQuotes.filter(version => version.quote_thread_id === quote.quote_thread_id).flatMap(version => invoiceRequestsByQuoteId.get(version.id) || []) : invoiceRequestsByQuoteId.get(quote.id) || [],
           })
         );
       }

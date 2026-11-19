@@ -38,13 +38,15 @@ interface QuotesTableProps {
 type SortField = 'quote_reference' | 'customer' | 'quote_date' | 'total' | 'status';
 type SortDir = 'asc' | 'desc';
 type PoFilter = 'with_po' | 'without_po';
-type BillingFilter = 'not_invoiced' | 'ready_to_invoice' | 'partially_invoiced' | 'invoiced';
+type BillingFilter = 'not_invoiced' | 'ready_to_invoice' | 'partially_invoiced' | 'invoiced' | 'no_charge' | 'unpriced';
 
 const BILLING_FILTER_OPTIONS = [
   { value: 'not_invoiced', label: 'Not billed' },
   { value: 'ready_to_invoice', label: 'Ready to invoice' },
   { value: 'partially_invoiced', label: 'Part billed' },
-  { value: 'invoiced', label: 'Fully billed' },
+  { value: 'invoiced', label: 'Invoiced in full' },
+  { value: 'no_charge', label: 'No charge' },
+  { value: 'unpriced', label: 'Pricing to confirm' },
 ] as const;
 
 const PO_FILTER_OPTIONS = [

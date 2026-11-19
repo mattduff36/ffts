@@ -35,8 +35,8 @@ export function getQuoteRecipientEmail(quote: Pick<Quote, 'attention_email' | 'c
   return quote.attention_email?.trim() || quote.customer?.contact_email?.trim() || '';
 }
 
-export function canEditQuote(quote: Pick<Quote, 'is_latest_version' | 'status'>): boolean {
-  return Boolean(quote.is_latest_version && QUOTE_MARK_AS_SENT_STATUSES.has(quote.status));
+export function canEditQuote(quote: Pick<Quote, 'is_latest_version' | 'status'> & Partial<Pick<Quote, 'revision_number' | 'commercial_status'>>): boolean {
+  return Boolean(quote.is_latest_version && quote.commercial_status !== 'closed' && (QUOTE_MARK_AS_SENT_STATUSES.has(quote.status) || (Number(quote.revision_number || 0) > 0 && quote.status !== 'closed')));
 }
 
 export function canDeleteQuoteDraft(quote: Pick<Quote, 'is_latest_version' | 'status'>): boolean {

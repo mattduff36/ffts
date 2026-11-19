@@ -401,13 +401,17 @@ export async function fetchQuoteBundle(supabase: ReturnType<typeof createAdminCl
 
   const typedQuote = quote as QuoteBundle['quote'];
 
+  const threadVersions = await supabase.from('quotes').select('id').eq('quote_thread_id', typedQuote.quote_thread_id);
+  if (threadVersions.error) throw threadVersions.error;
+  const threadQuoteIds = (threadVersions.data || []).map(row => row.id);
+
   const [lineItemsResult, attachmentsResult, ramsDocumentsResult, versionsResult, invoicesResult, invoiceRequestsResult, timelineResult, selectedContacts] = await Promise.all([
     supabase.from('quote_line_items').select('*').eq('quote_id', quoteId).order('sort_order', { ascending: true }),
     supabase.from('quote_attachments').select('*').eq('quote_id', quoteId).order('created_at', { ascending: false }),
     supabase.from('rams_documents').select('*').eq('quote_id', quoteId).order('created_at', { ascending: false }),
     supabase.from('quotes').select('*').eq('quote_thread_id', typedQuote.quote_thread_id).order('created_at', { ascending: false }),
-    supabase.from('quote_invoices').select('*').eq('quote_id', quoteId).order('invoice_date', { ascending: false }),
-    supabase.from('quote_invoice_requests').select('*').eq('quote_id', quoteId).order('requested_at', { ascending: false }),
+    supabase.from('quote_invoices').select('*').in('quote_id', threadQuoteIds).order('invoice_date', { ascending: false }),
+    supabase.from('quote_invoice_requests').select('*').in('quote_id', threadQuoteIds).order('requested_at', { ascending: false }),
     supabase
       .from('quote_timeline_events')
       .select(`
@@ -456,6 +460,7 @@ export async function fetchQuoteBundle(supabase: ReturnType<typeof createAdminCl
 
   const invoiceSummary = getInvoiceSummary({
     total: Number(typedQuote.total || 0),
+    noChargeReason: typedQuote.no_charge_reason,
     invoices,
     invoiceRequests,
   });

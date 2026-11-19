@@ -267,12 +267,16 @@ function getTimelineEventMeta(eventType: string) {
 
 function getBillingStatusConfig(status: NonNullable<Quote['invoice_summary']>['status'] | undefined) {
   switch (status) {
+    case 'no_charge':
+      return { label: 'No charge', color: 'border-slate-500/30 text-slate-300 bg-slate-500/10' };
+    case 'unpriced':
+      return { label: 'Pricing to confirm', color: 'border-amber-500/30 text-amber-300 bg-amber-500/10' };
     case 'ready_to_invoice':
       return { label: 'Ready to invoice', color: 'border-violet-500/30 text-violet-300 bg-violet-500/10' };
     case 'partially_invoiced':
       return { label: 'Part billed', color: 'border-fuchsia-500/30 text-fuchsia-300 bg-fuchsia-500/10' };
     case 'invoiced':
-      return { label: 'Fully billed', color: 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' };
+      return { label: 'Invoiced in full', color: 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' };
     default:
       return { label: 'Not billed', color: 'border-slate-500/30 text-slate-300 bg-slate-500/10' };
   }
@@ -1615,6 +1619,7 @@ export function QuoteDetailsModal({ open, onClose, quoteId, onQuoteChange, onEdi
                         >
                           <CalendarClock className="mr-2 h-4 w-4" /> Save Schedule
                         </Button>
+                        {quote.status === 'po_received' && <Button variant="outline" disabled={actionLoading} onClick={() => callAction('mark_started')}>Start Work Today</Button>}
                         <Button
                           onClick={() => callAction('mark_complete', {
                             completion_status: completionStatus,

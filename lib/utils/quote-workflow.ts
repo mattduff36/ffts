@@ -4,7 +4,7 @@ export interface InvoiceSummary {
   remainingBalance: number;
   availableToRequest: number;
   lastInvoiceAt: string | null;
-  status: 'not_invoiced' | 'ready_to_invoice' | 'partially_invoiced' | 'invoiced';
+  status: 'not_invoiced' | 'ready_to_invoice' | 'partially_invoiced' | 'invoiced' | 'no_charge' | 'unpriced';
 }
 
 export function calculateQuoteTotals(lineItems: Array<{ quantity: number; unit_rate: number }>) {
@@ -52,6 +52,7 @@ export function buildVersionReference(baseReference: string, revisionType: strin
 
 export function getInvoiceSummary(input: {
   total: number;
+  noChargeReason?: string | null;
   invoices: Array<{ amount: number; invoice_date?: string | null }>;
   invoiceRequests?: Array<{ requested_amount: number; status?: string | null }>;
 }): InvoiceSummary {
@@ -79,7 +80,9 @@ export function getInvoiceSummary(input: {
     remainingBalance,
     availableToRequest,
     lastInvoiceAt,
-    status: remainingBalance <= 0
+    status: Number(input.total || 0) === 0 && invoicedTotal === 0
+      ? input.noChargeReason ? 'no_charge' : 'unpriced'
+      : remainingBalance <= 0
       ? 'invoiced'
       : pendingRequestedTotal > 0
         ? 'ready_to_invoice'

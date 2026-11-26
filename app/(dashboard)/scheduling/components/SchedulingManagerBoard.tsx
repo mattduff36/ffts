@@ -5176,12 +5176,26 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
     target: ActiveVisitTarget,
     slotIndex: ScheduleDayTeamSlotIndex
   ) {
-    if (
-      isOptimisticEntityId(target.job.id)
-      || isOptimisticEntityId(target.visit.id)
-    ) {
-      toast.info('Wait for this new visit to finish saving before assigning a team.');
+    const coordinator = getMutationCoordinator();
+    const producer = findActiveVisitProducer(target.visit.id);
+    const waitKeys = visitIdentityWaitKeys(
+      coordinator.resolveIdentity(target.visit.id),
+      coordinator.resolveIdentity(target.job.id)
+    );
+    const hasPendingSave = optimisticOperationsRef.current.some((operation) =>
+      operation.status === 'pending'
+      && createOptimisticEntityId(operation.id, 'visit') === target.visit.id
+    );
+    if (waitKeys.length && !producer && !hasPendingSave) {
+      toast.error('This visit could not be confirmed. Refresh the board and try again.');
       return;
+    }
+    function resolvedVisit() {
+      return {
+        ...target.visit,
+        id: coordinator.resolveIdentity(target.visit.id),
+        job_id: coordinator.resolveIdentity(target.job.id),
+      };
     }
     const slot = slotsForScheduleDate(
       board?.day_teams,
@@ -5259,10 +5273,12 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
     admitBoardCommand({
       id: operationId,
       kind: 'assign-day-team',
+      dependsOn: producer ? [producer.id] : undefined,
+      identityWaitKeys: waitKeys,
       claims: dayTeamAssignClaims({
         workDate: getScheduleVisitDate(target.visit.starts_at),
-        jobId: target.job.id,
-        visitId: target.visit.id,
+        jobId: coordinator.resolveIdentity(target.job.id),
+        visitId: coordinator.resolveIdentity(target.visit.id),
         memberIds,
         plantIds,
       }),
@@ -5271,15 +5287,21 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
         ...state,
         board: state.board
           ? optimisticAssignments.reduce(
-              (next, assignment) => patchBoardWithAssignment(next, assignment),
+              (next, assignment) => {
+                const visit = resolvedVisit();
+                return patchBoardWithAssignment(next, {
+                  ...assignment, job_id: visit.job_id, visit_id: visit.id, visit,
+                });
+              },
               state.board
             )
           : state.board,
       }),
       persist: async () => {
         try {
+          const visit = resolvedVisit();
           const result = await assignScheduleDayTeam({
-            visit_id: target.visit.id,
+            visit_id: visit.id,
             slot_index: slotIndex,
             member_request_ids: memberRequestIds,
           });
@@ -5289,7 +5311,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
               for (const row of result.assignments) {
                 next = patchBoardWithAssignment(
                   next,
-                  assignmentFromMutationRow(row, null, target.visit)
+                  assignmentFromMutationRow(row, null, visit)
                 );
               }
               return next;
@@ -5308,7 +5330,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
                     (next, row) =>
                       patchBoardWithAssignment(
                         next,
-                        assignmentFromMutationRow(row, null, target.visit)
+                        assignmentFromMutationRow(row, null, visit)
                       ),
                     state.board
                   )

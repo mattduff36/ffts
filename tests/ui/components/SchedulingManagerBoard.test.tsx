@@ -3845,6 +3845,70 @@ describe('SchedulingManagerBoard', () => {
     expect(screen.getByText(/No quote or document upload is required/i)).toBeInTheDocument();
   });
 
+  it.each(['saved', 'rejected'])('handles a team dropped while a new visit is saving (%s)', async (outcome) => {
+    const today = prepareDailyBoard();
+    const daily = await mockFetchBoard(today);
+    mockFetchBoard.mockResolvedValue({
+      ...daily,
+      day_teams: [{ date: today, slots: [{
+        work_date: today, slot_index: 1, plants: [], members: [{
+          work_date: today, slot_index: 1, profile_id: 'employee-2',
+          employee: board.resources.employees[1], added_by: 'manager-1',
+          created_at: today,
+        }],
+      }] }],
+    });
+    let finishSave!: () => void;
+    const saving = new Promise<void>((resolve) => { finishSave = resolve; });
+    mockQuickAdd.mockImplementationOnce(async () => {
+      await saving;
+      if (outcome === 'rejected') throw new Error('Visit save rejected');
+      return {
+        job: { ...daily.jobs[0], id: 'job-quick' },
+        visit: { ...daily.visits[0], id: 'visit-quick', job_id: 'job-quick' },
+      };
+    });
+    mockAssignDayTeam.mockResolvedValue({ assignments: [], skipped: [], already_assigned_count: 1 });
+    const { container } = renderBoard();
+    expect(await screen.findByText('Daily job board')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('schedule-quick-add-button'));
+    expect(await screen.findByRole('dialog', { name: 'Quick add job' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Title *'), {
+      target: { value: 'Emergency works' },
+    });
+    fireEvent.click(screen.getAllByRole('combobox')[0]);
+    fireEvent.click(await screen.findByRole('option', { name: 'Manager One' }));
+    fireEvent.click(screen.getAllByRole('combobox')[1]);
+    fireEvent.click(await screen.findByRole('option', { name: 'Example Customer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+
+    const card = await waitFor(() => {
+      const element = container.querySelector('[data-schedule-visit-card][data-testid*="optimistic:"]');
+      expect(element).toBeTruthy();
+      return element!;
+    });
+    const visitId = card.getAttribute('data-testid')!.match(/optimistic:.+:visit$/)![0];
+    await act(async () => {
+      dndState.onDragEnd?.({ operation: {
+        source: { data: { dayTeam: { workDate: today, slotIndex: 1 } } },
+        target: { data: { jobId: visitId.replace(/:visit$/, ':job'), visitId } },
+      } });
+    });
+    expect(mockAssignDayTeam).not.toHaveBeenCalled();
+    await act(async () => finishSave());
+    if (outcome === 'rejected') {
+      const { toast } = await import('sonner');
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Visit save rejected'));
+      expect(mockAssignDayTeam).not.toHaveBeenCalled();
+      return;
+    }
+    await waitFor(() => expect(mockAssignDayTeam).toHaveBeenCalledWith({
+      visit_id: 'visit-quick', slot_index: 1, member_request_ids: { 'employee-2': expect.any(String) },
+    }));
+    expect(mockAssignDayTeam).toHaveBeenCalledTimes(1);
+  });
+
   it('activates the Quick-added visit and switches to Employees from the cache patch', async () => {
     renderBoard();
     expect(await screen.findByText('Weekly job board')).toBeInTheDocument();

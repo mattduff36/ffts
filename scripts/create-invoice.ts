@@ -137,6 +137,10 @@ export interface FinalInvoiceLine {
 
 export interface FinalInvoice {
   schemaVersion: 1;
+  clientName: string;
+  paymentTerms: number;
+  issueDate: string;
+  dueDate: string;
   title: string;
   period: InvoiceDateRange & {
     label: string;
@@ -691,6 +695,24 @@ export function parseFinalInvoicePeriod(
   };
 }
 
+function readInvoiceHeader(markdown: string, period: InvoiceDateRange) {
+  const preamble = markdown.split(/^## /mu, 1)[0];
+  const readValue = (label: string) =>
+    preamble.match(new RegExp('^' + label + ':[ \\t]*([^\\r\\n]+)', 'imu'))?.[1].trim();
+  const issueDate = parseIsoDay(readValue('Issue date') ?? period.to, 'Issue date');
+  const terms = /^(\d+)(?: days?)?$/iu.exec(readValue('Payment terms') ?? '7');
+  const paymentTerms = terms ? Number(terms[1]) : NaN;
+  if (!Number.isSafeInteger(paymentTerms) || paymentTerms > 36500) {
+    throw new Error('Payment terms must be a whole number from 0 to 36500 days.');
+  }
+  const computedDueDate = new Date(issueDate);
+  computedDueDate.setUTCDate(computedDueDate.getUTCDate() + paymentTerms);
+  const dueDateOverride = readValue('Due date');
+  const dueDate = parseIsoDay(dueDateOverride ?? computedDueDate.toISOString().slice(0, 10), 'Due date');
+  if (dueDate < issueDate) throw new Error('Due date cannot be before issue date.');
+  return { clientName: readValue('Client') || 'Joe Cane', paymentTerms, issueDate, dueDate };
+}
+
 export function parseFinalInvoiceMarkdown(
   markdown: string,
   options: ParseFinalInvoiceOptions = {},
@@ -700,10 +722,18 @@ export function parseFinalInvoiceMarkdown(
     throw new Error('Final invoice markdown must start with "# FFTS Invoice:" or "# Invoice summary:".');
   }
 
+  const tableLine = /^\| (.+?): (.+?) \((.*)\) \| (?:(\d+(?:\.\d+)?) \| \u00a3(\d+(?:\.\d+)?)\/hour|\u2014 \| Fixed fee) \| \u00a3(\d+(?:\.\d+)?) \|$/u;
+  const fixedLine = /^- (.+?): (.+?) \((.*)\) \u2014 \u00a3(\d+(?:\.\d+)?) fixed fee$/u;
   const lines = markdown
     .split(/\r?\n/u)
-    .map((line) => FINAL_INVOICE_LINE_PATTERN.exec(line.trim()))
-    .filter((match): match is RegExpExecArray => match !== null)
+    .map((line) => {
+      const value = line.trim();
+      const priced = FINAL_INVOICE_LINE_PATTERN.exec(value) ?? tableLine.exec(value);
+      if (priced) return [...priced];
+      const fixed = fixedLine.exec(value);
+      return fixed ? [fixed[0], fixed[1], fixed[2], fixed[3], undefined, undefined, fixed[4]] : null;
+    })
+    .filter((match) => match !== null)
     .map((match) => {
       const [, label, dateLabel, body, hoursValue, rateValue, amountValue] = match;
       const { heading, description } = parseFinalInvoiceHeading(body);
@@ -713,10 +743,10 @@ export function parseFinalInvoiceMarkdown(
         dateLabel,
         heading,
         description,
-        hours: Number(hoursValue),
-        rate: Number(rateValue),
+        hours: Number(hoursValue ?? 0),
+        rate: Number(rateValue ?? amountValue),
         amount: Number(amountValue),
-        text: match[0].replace(/^- /u, ''),
+        text: label + ': ' + dateLabel + ' (' + body + ')',
       } satisfies FinalInvoiceLine;
     });
 
@@ -728,7 +758,7 @@ export function parseFinalInvoiceMarkdown(
   const developmentTotal =
     readFftsSubtotal(markdown, 'Development') ??
     readTotalValue(avsTotals, 'Development') ??
-    sumLineTotals(lines, 'non-support');
+    sumLineTotals(lines.filter((line) => line.hours > 0), 'non-support');
   const supportTotal =
     readFftsSubtotal(markdown, 'Production-support') ??
     readTotalValue(avsTotals, 'Production support') ??
@@ -737,17 +767,19 @@ export function parseFinalInvoiceMarkdown(
     readFftsGrandTotal(markdown) ??
     readTotalValue(avsTotals, 'Estimated total') ?? {
       hours: developmentTotal.hours + supportTotal.hours,
-      amount: developmentTotal.amount + supportTotal.amount,
+      amount: lines.reduce((total, line) => total + line.amount, 0),
     };
   const fftsRateMatch = markdown.match(FINAL_INVOICE_FFTS_RATE_PATTERN);
   const rateNoteMatch = markdown.match(FINAL_INVOICE_RATE_NOTE_PATTERN);
-  const developmentLine = lines.find((line) => line.kind !== 'support');
+  const developmentLine = lines.find((line) => line.kind !== 'support' && line.hours > 0);
   const supportLine = lines.find((line) => line.kind === 'support');
 
+  const period = parseFinalInvoicePeriod(markdown, options);
   return {
     schemaVersion: 1,
+    ...readInvoiceHeader(markdown, period),
     title: `Invoice summary: ${titleMatch[1]}`,
-    period: parseFinalInvoicePeriod(markdown, options),
+    period,
     pricing: {
       developmentRate: fftsRateMatch
         ? Number(fftsRateMatch[1])

@@ -595,7 +595,7 @@ describe('createinvoice final JSON export', () => {
         hours: 5,
         rate: 30,
         amount: 150,
-        text: 'Development Session: 6 August 2026 (improved quotes and scheduling) — 5 hours × £30 = £150',
+        text: 'Development Session: 6 August 2026 (improved quotes and scheduling)',
       },
       {
         kind: 'support',
@@ -606,7 +606,7 @@ describe('createinvoice final JSON export', () => {
         hours: 2,
         rate: 30,
         amount: 60,
-        text: 'BUG FIXES / Production Support: 6–7 August 2026 (corrected the scheduling board) — 2 hours × £30 = £60',
+        text: 'BUG FIXES / Production Support: 6–7 August 2026 (corrected the scheduling board)',
       },
     ]);
     expect(invoice.coverageNotes[0]).toContain('Reconciled 3 production releases');
@@ -627,7 +627,7 @@ describe('createinvoice final JSON export', () => {
         hours: 3,
         rate: 28,
         amount: 84,
-        text: 'Development Session: 5–6 August 2026 (Payroll — Added timesheet payroll rules) — 3h × £28 = £84',
+        text: 'Development Session: 5–6 August 2026 (Payroll — Added timesheet payroll rules)',
       },
       {
         kind: 'maintenance',
@@ -638,7 +638,7 @@ describe('createinvoice final JSON export', () => {
         hours: 2,
         rate: 28,
         amount: 56,
-        text: 'Maintenance and UI Improvements: 17 August 2026 (Help and FAQ catalogue refresh) — 2h × £28 = £56',
+        text: 'Maintenance and UI Improvements: 17 August 2026 (Help and FAQ catalogue refresh)',
       },
       {
         kind: 'support',
@@ -649,7 +649,7 @@ describe('createinvoice final JSON export', () => {
         hours: 6,
         rate: 5,
         amount: 30,
-        text: 'BUG FIXES / Production Support: 5–19 August 2026 (Corrected post-release payroll issues) — 6h × £5 = £30',
+        text: 'BUG FIXES / Production Support: 5–19 August 2026 (Corrected post-release payroll issues)',
       },
     ]);
     expect(invoice.totals.totalAmount).toBe(170);
@@ -671,5 +671,25 @@ describe('createinvoice final JSON export', () => {
     });
     expect(exported.lines).toHaveLength(2);
     expect(exported.totals.totalAmount).toBe(210);
+  });
+});
+
+it('exports project billing defaults and accepts header overrides', () => {
+  const markdown = [
+    "# FFTS Invoice: Example",
+    '- Development Session: 21 November 2026 (Work) — 2h × £30 = £60',
+    '', '## Totals',
+    '- Development: 2 hours — £60',
+    '- Production support: 0 hours — £0',
+    '- Estimated total: 2 hours — £60',
+  ].join('\n');
+  const period = { from: '2026-11-21', to: '2026-11-21' };
+  expect(parseFinalInvoiceMarkdown(markdown, { period })).toMatchObject({
+    clientName: "Joe Cane", paymentTerms: 7,
+    issueDate: '2026-11-21', dueDate: '2026-11-28',
+  });
+  const override = markdown.replace('\n', '\nClient: Another Client\nPayment terms: 0\nIssue date: 2026-11-30\nDue date: 2026-12-01\n');
+  expect(parseFinalInvoiceMarkdown(override, { period })).toMatchObject({
+    clientName: 'Another Client', paymentTerms: 0, issueDate: '2026-11-30', dueDate: '2026-12-01',
   });
 });

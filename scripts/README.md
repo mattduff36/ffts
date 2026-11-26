@@ -190,6 +190,16 @@ invoice-software import. If a final Markdown file already exists for the request
 evidence command refreshes that companion JSON automatically. These private artifacts remain ignored
 by Git. Use `--output-dir` only when a different local ignored destination is required.
 
+Final invoice exports include the Accounts client, payment terms and issue/due dates. By default,
+the client is Joe Cane, terms are 7 calendar days, the issue date is the
+period end, and the due date is the issue date plus the terms.
+To override them, add any of these lines to the final Markdown preamble:
+
+    Client: Joe Cane
+    Payment terms: 7
+    Issue date: 2026-11-21
+    Due date: 2026-11-28
+
 If transcript discovery fails, verify the FFTS Cursor project directory or rerun with
 `--transcripts-dir "<path>"`. Missing or incomplete release evidence should be corrected at its
 FFTS source and the command rerun; do not copy release records, transcripts, credentials, or

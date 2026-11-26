@@ -726,16 +726,16 @@ export function parseFinalInvoiceMarkdown(
   const fixedLine = /^- (.+?): (.+?) \((.*)\) \u2014 \u00a3(\d+(?:\.\d+)?) fixed fee$/u;
   const lines = markdown
     .split(/\r?\n/u)
-    .map((line) => {
+    .map((line): [string, string, string, string | undefined, string | undefined, string] | null => {
       const value = line.trim();
       const priced = FINAL_INVOICE_LINE_PATTERN.exec(value) ?? tableLine.exec(value);
-      if (priced) return [...priced];
+      if (priced) return [priced[1], priced[2], priced[3], priced[4], priced[5], priced[6]];
       const fixed = fixedLine.exec(value);
-      return fixed ? [fixed[0], fixed[1], fixed[2], fixed[3], undefined, undefined, fixed[4]] : null;
+      return fixed ? [fixed[1], fixed[2], fixed[3], undefined, undefined, fixed[4]] : null;
     })
     .filter((match) => match !== null)
     .map((match) => {
-      const [, label, dateLabel, body, hoursValue, rateValue, amountValue] = match;
+      const [label, dateLabel, body, hoursValue, rateValue, amountValue] = match;
       const { heading, description } = parseFinalInvoiceHeading(body);
       return {
         kind: classifyFinalInvoiceLine(label),

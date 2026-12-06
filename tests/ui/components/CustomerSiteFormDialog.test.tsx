@@ -17,6 +17,10 @@ describe('CustomerSiteFormDialog', () => {
     render(<CustomerSiteFormDialog open customerId="customer-1" onCreated={onCreated} onClose={onClose} />);
     fireEvent.change(screen.getByLabelText('Site Name *'), { target: { value: 'North depot' } });
     fireEvent.change(screen.getByLabelText('Address Line 1 *'), { target: { value: '10 Test Lane' } });
+    fireEvent.change(screen.getByLabelText('Primary contact name'), { target: { value: 'Site Lead' } });
+    fireEvent.change(screen.getByLabelText('Primary contact email'), { target: { value: 'site@example.test' } });
+    fireEvent.change(screen.getByLabelText('Billing contact name'), { target: { value: 'Accounts Team' } });
+    fireEvent.change(screen.getByLabelText('Billing contact email'), { target: { value: 'billing@example.test' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add site' }));
     expect(await screen.findByText('Permission denied')).toBeInTheDocument();
     expect(screen.getByLabelText('Site Name *')).toHaveValue('North depot');
@@ -27,7 +31,9 @@ describe('CustomerSiteFormDialog', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const request = JSON.parse(fetchMock.mock.calls[1][1].body);
     expect(request.sites).toHaveLength(1);
-    expect(request.sites[0]).toMatchObject({ site_name: 'North depot', address_line_1: '10 Test Lane' });
+    expect(request.sites[0]).toMatchObject({ site_name: 'North depot', address_line_1: '10 Test Lane',
+      primary_contact_name: 'Site Lead', primary_contact_email: 'site@example.test',
+      billing_contact_name: 'Accounts Team', billing_contact_email: 'billing@example.test' });
   });
 
   it('ignores a second submit while saving and allows cancellation without saving', async () => {

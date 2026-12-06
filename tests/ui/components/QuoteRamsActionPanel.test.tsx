@@ -72,6 +72,25 @@ describe('QuoteRamsActionPanel', () => {
     expect(screen.getByText(/Only the assigned manager or an admin can confirm completion/)).toBeInTheDocument();
   });
 
+  it('offers a replacement manager when requesting RAMS for an accepted job with an inactive owner', async () => {
+    mockUseAuth.mockReturnValue({ profile: { id: 'office-user' } });
+    mockUsePermissionSnapshot.mockReturnValue(permissions(2));
+    const initial = await contextResponse().json();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...initial, action: null }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ action: initial.action, created: true }) })
+      .mockResolvedValue(contextResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    render(<QuoteRamsActionPanel quoteId={quoteId} quote={{ status: 'po_received', commercial_status: 'open', is_latest_version: true, requester_id: 'inactive' }} />);
+    const request = await screen.findByRole('button', { name: 'Request RAMS' });
+    expect(request).toBeDisabled();
+    fireEvent.change(screen.getByRole('combobox', { name: 'RAMS manager' }), { target: { value: 'manager-2' } });
+    fireEvent.click(request);
+    expect(await screen.findByText(/Outstanding/)).toBeInTheDocument();
+    expect(fetchMock.mock.calls[1][1].body).toBe(JSON.stringify({ action: 'request', manager_profile_id: 'manager-2' }));
+    expect(screen.queryByRole('button', { name: 'Request RAMS' })).not.toBeInTheDocument();
+  });
+
   it('requires a linked document before the assignee or an admin can confirm completion', async () => {
     mockUseAuth.mockReturnValue({ profile: { id: 'manager-1' } });
     mockUsePermissionSnapshot.mockReturnValue(permissions(2));

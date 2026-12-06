@@ -195,6 +195,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       [key: string]: unknown;
     };
 
+    let bookedVisit: string | null = null;
     const current = await fetchQuoteBundle(admin, id);
     if (!current.quote.is_latest_version) {
       return NextResponse.json(
@@ -582,17 +583,15 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
 
       const nextStatus = current.quote.status;
-      const { error } = await supabase
-        .from('quotes')
-        .update({
-          start_date: normalizeOptionalString(quoteUpdates.start_date),
-          start_alert_days: normalizedStartAlertDays,
-          status: nextStatus,
-          updated_by: user.id,
-        })
-        .eq('id', id);
-
-      if (error) throw error;
+      const { data: visitTime, error } = await admin.rpc('ffts_save_quote_booking', {
+        p_quote_id: id, p_date: normalizeOptionalString(quoteUpdates.start_date),
+        p_alert: normalizedStartAlertDays, p_actor: user.id,
+      });
+      if (error) {
+        if (error.code === 'P0001') return NextResponse.json({ error: error.message }, { status: 409 });
+        throw error;
+      }
+      bookedVisit = visitTime;
       await appendQuoteTimelineEvent(admin, {
         quoteId: id,
         quoteThreadId: current.quote.quote_thread_id,
@@ -1094,6 +1093,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
 
       const { error } = await supabase.from('quotes').update(updates).eq('id', id);
+      if (error?.code === 'P0001') return NextResponse.json({ error: error.message }, { status: 409 });
       if (error) throw error;
 
       if (normalizedItems) {
@@ -1156,6 +1156,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const bundle = await fetchQuoteBundle(admin, id);
     const canManageSage = await canManageQuoteSage();
     return NextResponse.json({
+      booked_visit: bookedVisit,
       quote: {
         ...bundle.quote,
         can_manage_sage: canManageSage,

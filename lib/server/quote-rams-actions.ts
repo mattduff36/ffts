@@ -1,5 +1,7 @@
 import 'server-only';
 import pg from 'pg';
+import { developmentPgOptions } from '@/lib/utils/development-pg-options';
+import { canRequestJobRams } from '@/types/quote-rams';
 import { sendResendEmail } from '@/lib/server/resend';
 import { getQuoteResendEmailConfig } from '@/lib/server/resend-email-config';
 import type {
@@ -147,6 +149,11 @@ const UPDATE_QUOTE = `
   RETURNING id
 `;
 
+const MARK_RAMS_REQUESTED = `
+  /* quote_rams:mark_requested */
+  UPDATE public.quotes SET rams_requested_at = NOW(), updated_by = $2 WHERE id = $1
+`;
+
 const INSERT_ACTION = `
   /* quote_rams:insert_action */
   INSERT INTO public.quote_rams_actions (
@@ -252,6 +259,9 @@ function getConnectionString(): string {
 }
 
 function createPgClient(): pg.Client {
+  if (process.env.FFTS_DATA_ENVIRONMENT === 'development') {
+    return new Client(developmentPgOptions(process.env, { connectionString: getConnectionString() }));
+  }
   const url = new URL(getConnectionString());
   return new Client({
     host: url.hostname,
@@ -566,7 +576,7 @@ async function deliverAssigneeEmail(
     const assignee = await deps.loadAssignee(action.assignee_profile_id);
     if (!assignee.email) {
       await recordEmailResult(deps.query, action.id, token, 'failed', 'Assigned manager has no auth email');
-      return 'Assigned manager has no auth email. The quote acceptance was kept.';
+      return 'Assigned manager has no auth email. The RAMS request was saved.';
     }
 
     const result = await deps.sendAssigneeEmail({
@@ -578,11 +588,11 @@ async function deliverAssigneeEmail(
 
     if (result.uncertain) {
       await recordEmailResult(deps.query, action.id, token, 'uncertain', result.error || 'Email outcome is uncertain');
-      return result.error || 'Email outcome is uncertain and was not retried. The quote acceptance was kept.';
+      return result.error || 'Email outcome is uncertain and was not retried. The RAMS request was saved.';
     }
     if (!result.success) {
       await recordEmailResult(deps.query, action.id, token, 'failed', result.error || 'Failed to send email');
-      return result.error || 'The assignee email could not be sent. The quote acceptance was kept.';
+      return result.error || 'The assignee email could not be sent. The RAMS request was saved.';
     }
 
     const recorded = await recordEmailResult(deps.query, action.id, token, 'sent', null);
@@ -596,7 +606,7 @@ async function deliverAssigneeEmail(
     } catch {
       // Acceptance must survive a failed email-state write.
     }
-    return 'Email outcome is uncertain and was not retried. The quote acceptance was kept.';
+    return 'Email outcome is uncertain and was not retried. The RAMS request was saved.';
   }
 }
 
@@ -635,11 +645,21 @@ export async function getQuoteRamsContext(quoteId: string, deps?: QuoteRamsDeps)
   };
 }
 
-export async function acceptQuoteRams(input: {
+type CreateRamsInput = {
   quoteId: string;
   actorUserId: string;
   managerProfileId?: string | null;
-}, deps?: QuoteRamsDeps): Promise<QuoteRamsMutationResponse> {
+};
+
+export function acceptQuoteRams(input: CreateRamsInput, deps?: QuoteRamsDeps) {
+  return createQuoteRamsAction(input, 'accept', deps);
+}
+
+export function requestJobRams(input: CreateRamsInput, deps?: QuoteRamsDeps) {
+  return createQuoteRamsAction(input, 'request', deps);
+}
+
+async function createQuoteRamsAction(input: CreateRamsInput, mode: 'request' | 'accept', deps?: QuoteRamsDeps): Promise<QuoteRamsMutationResponse> {
   const resolved = resolveDeps(deps);
   const managerProfileId = optionalText(input.managerProfileId);
   const outcome = await resolved.runTransaction(async (db) => {
@@ -651,12 +671,23 @@ export async function acceptQuoteRams(input: {
     const existing = await loadAction(db.query.bind(db), input.quoteId, LOAD_ACTION_FOR_UPDATE);
     if (existing) return { created: false };
 
-    assertAcceptable(quote);
+    if (mode === 'accept') {
+      assertAcceptable(quote);
+    } else if (!canRequestJobRams(quote)) {
+      throw new QuoteRamsActionError({
+        message: 'RAMS can only be requested on the latest version of an accepted, active job.',
+        status: 409,
+        code: 'job_not_active',
+      });
+    }
     const assigneeId = await resolveAssignee(db, quote, managerProfileId);
-    await db.query(UPDATE_QUOTE, [quote.id, input.actorUserId]);
+    await db.query(mode === 'accept' ? UPDATE_QUOTE : MARK_RAMS_REQUESTED, [quote.id, input.actorUserId]);
     await db.query(INSERT_ACTION, [quote.id, assigneeId, input.actorUserId, input.actorUserId]);
-    await insertTimeline(db, quote, 'quote_accepted', 'Quote accepted', 'Status changed to Accepted.', quote.status, 'po_received', input.actorUserId);
-    await insertTimeline(db, quote, 'rams_requested', 'RAMS requested', 'RAMS action assigned.', quote.status, 'po_received', input.actorUserId);
+    const nextStatus = mode === 'accept' ? 'po_received' : quote.status;
+    if (mode === 'accept') {
+      await insertTimeline(db, quote, 'quote_accepted', 'Quote accepted', 'Status changed to Accepted.', quote.status, nextStatus, input.actorUserId);
+    }
+    await insertTimeline(db, quote, 'rams_requested', 'RAMS requested', 'RAMS action assigned.', quote.status, nextStatus, input.actorUserId);
     return { created: true };
   });
 
@@ -670,7 +701,7 @@ export async function acceptQuoteRams(input: {
     try {
       emailWarning = await deliverAssigneeEmail(resolved, createdAction, CLAIM_PENDING);
     } catch {
-      emailWarning = 'The quote was accepted, but the assignee email could not be sent.';
+      emailWarning = 'The RAMS request was saved, but the assignee email could not be sent.';
     }
   }
   return responseFromQuote(resolved, input.quoteId, true, emailWarning);

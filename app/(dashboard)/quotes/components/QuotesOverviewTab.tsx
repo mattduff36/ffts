@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSoftRefresh } from '@/lib/hooks/useSoftRefresh';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { getQuoteStatusConfig } from '../types';
+import { schedulingStages, formatQuoteVisit } from '../overview-types';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -58,6 +60,7 @@ function getStatusBadgeClass(item: QuoteOverviewItem): string {
 }
 
 function getStatusLabel(item: QuoteOverviewItem): string {
+  if (item.kind === 'quote' && item.status) return getQuoteStatusConfig(item.status).label;
   return (item.status || item.commercial_status || item.kind).replace(/_/g, ' ');
 }
 
@@ -108,6 +111,14 @@ interface RecentItemCardProps {
   onWorkflowAction?: (quote: Quote, action: QuoteQuickWorkflowAction) => void;
 }
 
+function SchedulingLabel({ item }: { item: QuoteOverviewItem }) {
+  if (!item.scheduling) return null;
+  const { stage, visit_at: date } = item.scheduling;
+  return <p className="mt-1 text-xs leading-relaxed text-slate-300">
+    <span className="text-slate-400">Scheduling · </span>{stage}{date && ` · ${formatQuoteVisit(date)}`}
+  </p>;
+}
+
 function RecentItemCard({
   item,
   quote,
@@ -124,6 +135,8 @@ function RecentItemCard({
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{getRecordTypeLabel(item)}</p>
           <h3 className="mt-0.5 truncate text-base font-semibold text-white">{item.reference}</h3>
           <p className="mt-1 line-clamp-2 text-sm text-slate-300">{item.title}</p>
+          <p className="mt-1 text-xs text-slate-300">{getStatusLabel(item)}</p>
+          <SchedulingLabel item={item} />
         </Link>
         <div className="flex shrink-0 items-start gap-1">
           <QuoteQuickActionsMenu
@@ -220,6 +233,7 @@ function SearchResultsDropdown({
                 <p className="mt-0.5 truncate text-xs text-slate-400">
                   {item.customer_name || item.contact_name || 'No customer linked'} · {item.title}
                 </p>
+                <SchedulingLabel item={item} />
                 <p className="mt-1 text-xs text-slate-500">
                   {formatCurrency(item.quote_total)} quoted · {formatCurrency(item.invoice_total)} invoiced · {formatHours(item.worked_hours)} worked
                   {estimatedRate > 0 ? ` · ${formatCurrency(getEstimatedValue(item.worked_hours, estimatedRate))} est.` : ''}
@@ -294,6 +308,7 @@ export function QuotesOverviewTab({
   const [payload, setPayload] = useState<QuoteOverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [stage, setStage] = useState('');
   const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
   const [dateRange, setDateRange] = useState<{ from: string; to: string } | null>(null);
   const [estimatedRateInput, setEstimatedRateInput] = useState('');
@@ -384,8 +399,8 @@ export function QuotesOverviewTab({
 
   const summary = payload?.summary;
   const dateRangeSummary = payload?.date_range_summary;
-  const recentItems = payload?.recent_items || [];
-  const items = payload?.items || [];
+  const items = (payload?.items || []).filter(item => !stage || item.scheduling?.stage === stage);
+  const recentItems = stage ? items : payload?.recent_items || [];
   const isInitialOverviewLoading = loading && !payload;
 
   return (
@@ -497,9 +512,16 @@ export function QuotesOverviewTab({
           <CardHeader className="p-4 pb-3">
             <CardTitle className="flex items-center gap-2 text-lg text-white">
               <CalendarDays className="h-5 w-5 text-brand-yellow" />
-              Most Recent
+              {stage ? stage : 'Most Recent'}
             </CardTitle>
-            <p className="text-sm text-slate-400">Latest quote and job-number activity.</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Label htmlFor="overview-scheduling-stage">Scheduling stage</Label>
+              <select id="overview-scheduling-stage" value={stage} onChange={e => setStage(e.target.value)}
+                className="rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+                <option value="">All stages</option>
+                {schedulingStages.map(value => <option key={value}>{value}</option>)}
+              </select>
+            </div>
           </CardHeader>
           <CardContent className="grid gap-2 p-4 pt-0 md:grid-cols-2 lg:grid-cols-4">
             {recentItems.length > 0 ? recentItems.map(item => (
@@ -515,7 +537,7 @@ export function QuotesOverviewTab({
               />
             )) : (
               <p className="rounded-lg border border-dashed border-slate-700 p-4 text-sm text-slate-400">
-                No recent quote or job activity found.
+                {stage ? 'No jobs match this scheduling stage.' : 'No recent quote or job activity found.'}
               </p>
             )}
           </CardContent>

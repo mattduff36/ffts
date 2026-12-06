@@ -8,6 +8,8 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { AppPageHeader, AppPageShell } from '@/components/layout/AppPageShell';
 import { BackButton } from '@/components/ui/back-button';
+import { getQuoteStatusConfig } from '../../types';
+import { formatQuoteVisit } from '../../overview-types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -526,12 +528,13 @@ export default function QuoteOverviewDetailPage() {
                 <h3 className="font-semibold text-white">Quote</h3>
                 {quote ? (
                   <dl className="space-y-1.5 text-sm">
+                    {item.scheduling && <div><dt className="text-slate-500">Scheduling</dt><dd className="text-slate-200">{item.scheduling.stage}{item.scheduling.visit_at && ` · ${formatQuoteVisit(item.scheduling.visit_at)}`}</dd></div>}
                     <div><dt className="text-slate-500">Customer</dt><dd className="text-slate-200">{quote.customer?.company_name || 'No customer linked'}</dd></div>
                     <div><dt className="text-slate-500">Contact</dt><dd className="text-slate-200">{quote.attention_name || quote.customer?.contact_name || '-'}</dd></div>
                     <div><dt className="text-slate-500">Manager</dt><dd className="text-slate-200">{quote.manager_name || '-'}</dd></div>
                     <div><dt className="text-slate-500">Quote Value</dt><dd className="text-slate-200">{formatCurrency(quote.total)}</dd></div>
                     <div><dt className="text-slate-500">PO Number</dt><dd className="text-slate-200">{quote.po_number || '-'}</dd></div>
-                    <div><dt className="text-slate-500">Status</dt><dd><Badge variant="outline" className={cn('capitalize', getStatusBadgeClass(quote.status))}>{getStatusLabel(quote.status)}</Badge></dd></div>
+                    <div><dt className="text-slate-500">Status</dt><dd><Badge variant="outline" className={cn('capitalize', getStatusBadgeClass(quote.status))}>{getQuoteStatusConfig(quote.status ?? '').label}</Badge></dd></div>
                   </dl>
                 ) : (
                   <p className="text-sm text-slate-400">No formal quote is linked to this job number yet.</p>

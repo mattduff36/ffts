@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { developmentPgOptions } from '@/lib/utils/development-pg-options';
 import { loadTemplateLogoDataUrl } from '@/lib/pdf/template-logo';
 import { templateConfig } from '@/lib/config/template-config';
 import { getTemplateEmailConfig } from '@/lib/config/template-server-config';
@@ -192,7 +193,11 @@ function getConnectionString(): string {
 }
 
 function createPgClient(): pg.Client {
-  const url = new URL(getConnectionString());
+  const connectionString = getConnectionString();
+  if (process.env.FFTS_DATA_ENVIRONMENT === 'development') {
+    return new Client(developmentPgOptions(process.env, { connectionString }));
+  }
+  const url = new URL(connectionString);
   return new Client({
     host: url.hostname,
     port: Number.parseInt(url.port, 10) || 5432,
@@ -377,7 +382,7 @@ export async function fetchQuoteBundle(supabase: ReturnType<typeof createAdminCl
     .from('quotes')
     .select(`
       *,
-      customer_site:customer_sites!quotes_customer_site_id_fkey(site_name),
+      customer_site:customer_sites!quotes_customer_site_id_fkey(site_name, billing_contact_name, billing_contact_email),
       customer:customers(
         id,
         company_name,

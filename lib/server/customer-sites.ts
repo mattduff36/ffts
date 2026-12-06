@@ -8,7 +8,9 @@ export interface CustomerWithSites {
   sites: CustomerSiteRow[];
 }
 
-export interface NormalizedCustomerSite {
+import { siteContactFields, type SiteContacts } from '@/lib/quotes/site-contacts';
+
+export interface NormalizedCustomerSite extends SiteContacts {
   id: string | null;
   site_name: string;
   address_line_1: string | null;
@@ -110,6 +112,14 @@ export function normalizeCustomerSitesPayload(body: unknown): NormalizedCustomer
       notes: normalizeOptionalString(value.notes),
     };
 
+    for (const key of siteContactFields) {
+      if (!(key in value)) continue;
+      const entry = normalizeOptionalString(value[key]);
+      site[key] = entry;
+      if (key.endsWith('_email') && entry && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry)) {
+        fieldErrors[`sites.${index}.${key}`] = 'Enter a valid email address.';
+      }
+    }
     if (!siteName) {
       fieldErrors[`sites.${index}.site_name`] = 'Enter a site name.';
     }
@@ -201,6 +211,7 @@ export async function replaceCustomerSites(
   for (const site of sites) {
     const payload = {
       customer_id: customerId,
+      ...Object.fromEntries(siteContactFields.filter(key => key in site).map(key => [key, site[key]])),
       site_name: site.site_name,
       address_line_1: site.address_line_1,
       address_line_2: site.address_line_2,

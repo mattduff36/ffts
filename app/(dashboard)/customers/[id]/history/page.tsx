@@ -5,6 +5,7 @@ import { useSoftRefresh } from '@/lib/hooks/useSoftRefresh';
 import { usePermissionCheck } from '@/lib/hooks/usePermissionCheck';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
+import { SiteContactSummary } from '../../components/SiteContactSummary';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -380,6 +381,7 @@ export default function CustomerHistoryPage({ params }: PageProps) {
                     )}
                     {site.postcode && <p>{site.postcode}</p>}
                   </div>
+                  <SiteContactSummary site={site} />
                   {site.notes ? (
                     <p className="mt-2 whitespace-pre-wrap text-xs text-slate-400">{site.notes}</p>
                   ) : null}

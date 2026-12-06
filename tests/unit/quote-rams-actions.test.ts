@@ -4,6 +4,7 @@ import { sendResendEmail } from '@/lib/server/resend';
 import {
   QuoteRamsActionError,
   acceptQuoteRams,
+  requestJobRams,
   reassignQuoteRams,
   completeQuoteRams,
   listQuoteRamsActions,
@@ -152,6 +153,12 @@ function dispatch(state: FakeState, sql: string, params: unknown[] = []) {
   }
   if (tag === 'list_managers') {
     return rowsFor(state.managers.filter((row) => row.is_active));
+  }
+  if (tag === 'mark_requested') {
+    if (!state.quote || state.quote.id !== params[0]) return rowsFor([]);
+    state.quote.rams_requested_at = '2026-10-11T21:00:00.000Z';
+    state.quote.updated_by = String(params[1]);
+    return rowsFor([]);
   }
   if (tag === 'update_quote') {
     if (!state.quote || state.quote.id !== params[0]) return rowsFor([]);
@@ -303,6 +310,37 @@ describe('quote RAMS actions', () => {
     expect(state.quote?.status).toBe('po_received');
     expect(state.actions).toHaveLength(1);
     expect(state.timeline.map((event) => event.event_type)).toEqual(['quote_accepted', 'rams_requested']);
+  });
+
+  it.each(['po_received', 'in_progress', 'completed_part', 'won'])('requests RAMS later on a %s job exactly once, preserving its stage', async (status) => {
+    state.quote!.status = status;
+    state.managers[0].is_active = false;
+    const { deps, sent } = createDeps(state);
+    const input = { quoteId: QUOTE_ID, actorUserId: ACTOR_ID };
+    await expect(requestJobRams(input, deps)).rejects.toMatchObject({ code: 'manager_required' });
+
+    const request = { ...input, managerProfileId: OTHER_MANAGER_ID };
+    const result = await requestJobRams(request, deps);
+    expect(result.action.assignee_profile_id).toBe(OTHER_MANAGER_ID);
+    expect(result.created).toBe(true);
+    expect((await requestJobRams(request, deps)).created).toBe(false);
+    expect(state.quote?.status).toBe(status);
+    expect(state.quote?.rams_requested_at).toBeTruthy();
+    expect(state.timeline.map((event) => event.event_type)).toEqual(['rams_requested']);
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([
+    { status: 'draft' },
+    { status: 'completed_full' },
+    { status: 'in_progress', commercial_status: 'closed' },
+    { status: 'po_received', is_latest_version: false },
+  ])('refuses a later request outside the active job workflow: %j', async (changes) => {
+    Object.assign(state.quote!, changes);
+    const { deps, sent } = createDeps(state);
+    await expect(requestJobRams({ quoteId: QUOTE_ID, actorUserId: ACTOR_ID }, deps)).rejects.toMatchObject({ code: 'job_not_active' });
+    expect(state.actions).toHaveLength(0);
+    expect(sent).toHaveLength(0);
   });
 
   it('returns the existing action without another timeline event or email', async () => {

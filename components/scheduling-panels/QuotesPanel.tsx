@@ -39,7 +39,7 @@ export function QuotesPanel({ customerId, history = false }: { customerId?: stri
   }, []);
   const matches = list.items.filter(quote => (history || (quote.status !== 'closed' && quote.commercial_status !== 'closed'))
     && (status === 'all' || quote.status === status)
-    && [quote.quote_reference, quote.customer?.company_name, quote.subject_line, quote.project_description, quote.customer_site?.site_name]
+    && [quote.quote_reference, quote.customer?.company_name, quote.customer?.short_name, quote.subject_line, quote.project_description, quote.customer_site?.site_name]
       .filter(Boolean).join(' ').toLowerCase().includes(search.trim().toLowerCase()));
 
   async function workflow(quote: Quote, action: QuoteQuickWorkflowAction) {

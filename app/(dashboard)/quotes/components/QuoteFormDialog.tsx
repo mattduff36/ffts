@@ -40,6 +40,7 @@ import {
 } from '../quote-attachment-client';
 import type { Quote, QuoteAttachment, QuoteFormData, QuoteFormSubmitIntent, QuoteLineItem, QuoteManagerOption } from '../types';
 import { CustomerSiteFormDialog } from '@/app/(dashboard)/customers/components/CustomerSiteFormDialog';
+import { quoteContactDefaults, type SiteContacts } from '@/lib/quotes/site-contacts';
 import type { CustomerSite } from '@/app/(dashboard)/customers/types';
 
 interface Customer {
@@ -62,7 +63,7 @@ interface Customer {
     email: string | null;
     phone: string | null;
   }>;
-  sites?: Array<{
+  sites?: Array<SiteContacts & {
     id: string;
     customer_id: string;
     site_name: string;
@@ -252,6 +253,7 @@ export function QuoteFormDialog({
   const [saving, setSaving] = useState(false);
   const [siteDialogOpen, setSiteDialogOpen] = useState(false);
   const persistInFlightRef = useRef(false);
+  const editedContactFields = useRef(new Set<keyof ReturnType<typeof quoteContactDefaults>>());
   const [fieldErrors, setFieldErrors] = useState<QuoteFieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
@@ -446,6 +448,7 @@ export function QuoteFormDialog({
 
   useEffect(() => {
     if (!open) {
+      editedContactFields.current.clear();
       setInitializedDialogKey(null);
       return;
     }
@@ -454,6 +457,7 @@ export function QuoteFormDialog({
       return;
     }
 
+    editedContactFields.current.clear();
     setFieldErrors({});
     setSubmitError(null);
     setAttachmentActionError(null);
@@ -532,9 +536,7 @@ export function QuoteFormDialog({
         const customer = customers.find(item => item.id === initialCustomerId);
         next.customer_id = initialCustomerId;
         next.customer_site_id = '';
-        next.attention_name = customer?.contact_name || '';
-        next.attention_email = customer?.contact_email || '';
-        next.salutation = customer?.contact_name ? `Dear ${customer.contact_name.split(' ')[0]},` : '';
+        Object.assign(next, quoteContactDefaults(customer));
         next.validity_days = customer?.default_validity_days || 30;
         next.site_address = buildAddress(customer);
         next.secondary_contact_ids = [];
@@ -548,6 +550,9 @@ export function QuoteFormDialog({
   }, [quote, open, profile, defaultManager, initialCustomerId, customers, dialogKey, initializedDialogKey]);
 
   function updateField<K extends keyof QuoteFormData>(key: K, value: QuoteFormData[K]) {
+    if (key === 'attention_name' || key === 'attention_email' || key === 'salutation') {
+      editedContactFields.current.add(key);
+    }
     clearFieldError(String(key));
     setSubmitError(null);
     setForm(prev => ({ ...prev, [key]: value }));
@@ -591,6 +596,11 @@ export function QuoteFormDialog({
   }
 
   function handleCustomerChange(customerId: string) {
+    if (customerId === form.customer_id) {
+      setCustomerDropdownOpen(false);
+      return;
+    }
+    editedContactFields.current.clear();
     setSiteDialogOpen(false);
     clearFieldError('customer_id');
     clearFieldError('site_address');
@@ -602,13 +612,20 @@ export function QuoteFormDialog({
       ...prev,
       customer_id: customerId,
       customer_site_id: '',
-      attention_name: customer?.contact_name || '',
-      attention_email: customer?.contact_email || '',
+      ...quoteContactDefaults(customer),
       site_address: buildAddress(customer),
       validity_days: customer?.default_validity_days || prev.validity_days,
-      salutation: customer?.contact_name ? `Dear ${customer.contact_name.split(' ')[0]},` : '',
       secondary_contact_ids: [],
     }));
+  }
+
+  function contactForSite(current: QuoteFormData, site?: SiteContacts) {
+    const defaults = quoteContactDefaults(selectedCustomer, site);
+    for (const key of editedContactFields.current) defaults[key] = current[key];
+    if (editedContactFields.current.has('attention_name') && !editedContactFields.current.has('salutation')) {
+      defaults.salutation = current.attention_name.trim() ? `Dear ${current.attention_name.trim().split(/\s+/)[0]},` : '';
+    }
+    return defaults;
   }
 
   function handleSiteChange(customerSiteId: string) {
@@ -625,6 +642,7 @@ export function QuoteFormDialog({
     const site = selectedCustomer?.sites?.find(item => item.id === customerSiteId);
     setForm(prev => ({
       ...prev,
+      ...contactForSite(prev, site),
       customer_site_id: site?.id || QUOTE_SITE_CUSTOM_VALUE,
       site_address: site ? buildAddress(site) : prev.site_address,
     }));
@@ -636,6 +654,7 @@ export function QuoteFormDialog({
     setSubmitError(null);
     setForm(prev => ({
       ...prev,
+      ...contactForSite(prev, site),
       customer_site_id: site.id,
       site_address: buildAddress(site),
     }));
@@ -646,6 +665,7 @@ export function QuoteFormDialog({
     if (!open || isEditing || !createdCustomerId) return;
     const customer = customers.find(item => item.id === createdCustomerId);
     if (!customer) return;
+    editedContactFields.current.clear();
     setFieldErrors(prev => {
       const next = { ...prev };
       delete next.customer_id;
@@ -659,11 +679,9 @@ export function QuoteFormDialog({
       ...prev,
       customer_id: createdCustomerId,
       customer_site_id: '',
-      attention_name: customer.contact_name || '',
-      attention_email: customer.contact_email || '',
+      ...quoteContactDefaults(customer),
       site_address: buildAddress(customer),
       validity_days: customer.default_validity_days || prev.validity_days,
-      salutation: customer.contact_name ? `Dear ${customer.contact_name.split(' ')[0]},` : '',
       secondary_contact_ids: [],
     }));
     onCreatedCustomerApplied?.();
@@ -916,7 +934,9 @@ export function QuoteFormDialog({
             <div className="rounded-lg border border-slate-700 bg-slate-900/40 p-4 space-y-4">
               <div>
                 <h4 className="text-sm font-semibold text-white">Quote Details</h4>
-                <p className="text-xs text-slate-400">Select a customer first to unlock the quote details.</p>
+                {areCustomerDependentFieldsDisabled && (
+                  <p className="text-xs text-slate-400">Select a customer first to unlock the quote details.</p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1007,7 +1027,7 @@ export function QuoteFormDialog({
                 <div className="space-y-2">
                   <Label>Saved Site</Label>
                   <Select
-                    value={form.customer_site_id || undefined}
+                    value={form.customer_site_id}
                     onValueChange={handleSiteChange}
                     disabled={areCustomerDependentFieldsDisabled}
                   >
@@ -1255,7 +1275,7 @@ export function QuoteFormDialog({
                     className={getFieldClassName('start_date')}
                   />
                   <p className="text-xs text-slate-400">
-                    Sets the planned start date. A timed visit is required to appear on the scheduling board. Leave blank to keep this quote in the unscheduled Draft queue.
+                    Saving a start date books the first visit on the scheduling board at 08:00 UK time. Leave blank to schedule later.
                   </p>
                   {renderFieldError('start_date')}
                 </div>

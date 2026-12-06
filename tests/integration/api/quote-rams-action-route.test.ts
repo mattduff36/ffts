@@ -21,6 +21,7 @@ const harness = vi.hoisted(() => {
     getUser: vi.fn(),
     requireSensitiveModuleAccess: vi.fn(),
     acceptQuoteRams: vi.fn(),
+    requestJobRams: vi.fn(),
     reassignQuoteRams: vi.fn(),
     completeQuoteRams: vi.fn(),
     retryQuoteRamsEmail: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock('@/lib/server/sensitive-module-access', () => ({
 vi.mock('@/lib/server/quote-rams-actions', () => ({
   QuoteRamsActionError: harness.QuoteRamsActionError,
   acceptQuoteRams: harness.acceptQuoteRams,
+  requestJobRams: harness.requestJobRams,
   reassignQuoteRams: harness.reassignQuoteRams,
   completeQuoteRams: harness.completeQuoteRams,
   retryQuoteRamsEmail: harness.retryQuoteRamsEmail,
@@ -84,6 +86,18 @@ describe('POST/GET /api/quotes/[id]/rams-action', () => {
     });
     expect(context.status).toBe(403);
     expect(harness.getQuoteRamsContext).not.toHaveBeenCalled();
+  });
+
+  it('protects later requests with the same access gate as quote acceptance', async () => {
+    const { POST } = await import('@/app/api/quotes/[id]/rams-action/route');
+    const params = { params: Promise.resolve({ id: QUOTE_ID }) };
+    harness.requireSensitiveModuleAccess.mockResolvedValueOnce(NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
+    expect((await POST(post({ action: 'request' }), params)).status).toBe(403);
+    expect(harness.requestJobRams).not.toHaveBeenCalled();
+    harness.requestJobRams.mockResolvedValue({ created: true });
+    expect((await POST(post({ action: 'request', manager_profile_id: USER_ID }), params)).status).toBe(200);
+    expect(harness.requestJobRams).toHaveBeenCalledWith({ quoteId: QUOTE_ID, actorUserId: USER_ID, managerProfileId: USER_ID });
+    expect(harness.acceptQuoteRams).not.toHaveBeenCalled();
   });
 
   it('returns the acceptance contract and maps completion denial', async () => {

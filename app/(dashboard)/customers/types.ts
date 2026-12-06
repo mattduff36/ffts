@@ -1,3 +1,5 @@
+import type { SiteContacts } from '@/lib/quotes/site-contacts';
+
 export interface CustomerContact {
   id: string;
   customer_id: string;
@@ -11,7 +13,7 @@ export interface CustomerContact {
   updated_by: string | null;
 }
 
-export interface CustomerSite {
+export interface CustomerSite extends SiteContacts {
   id: string;
   customer_id: string;
   site_name: string;
@@ -62,7 +64,7 @@ export interface CustomerContactFormData {
   phone: string;
 }
 
-export interface CustomerSiteFormData {
+export interface CustomerSiteFormData extends SiteContacts {
   id?: string;
   site_name: string;
   address_line_1: string;

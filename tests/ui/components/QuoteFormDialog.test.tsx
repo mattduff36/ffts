@@ -299,6 +299,35 @@ describe('QuoteFormDialog', () => {
     ],
   };
 
+  it('replaces inherited contact fields when switching sites and preserves each deliberate override', () => {
+    mockUseAuth.mockReturnValue({ profile: { id: 'manager-1' } });
+    const saved = { ...customerWithDefaultSite.sites[0], primary_contact_name: 'Site Lead',
+      primary_contact_email: 'yard@example.test', billing_contact_email: 'accounts@example.test' };
+    render(<QuoteFormDialog {...baseProps} customers={[{...customerWithDefaultSite, sites: [saved]}, { ...baseProps.customers[0], id: 'customer-2', company_name: 'New Client', contact_name: 'Other Contact', contact_email: 'new@example.test' }]} initialCustomerId="customer-1" />);
+    const native = Array.from(document.querySelectorAll('select')).find(control =>
+      Array.from(control.options).some(option => option.value === saved.id))!;
+    fireEvent.change(native, { target: { value: saved.id } });
+    const attention = screen.getByLabelText('For the attention of');
+    expect(attention).toHaveValue('Site Lead');
+    expect(screen.getByRole('button', { name: /yard@example.test/i })).toBeInTheDocument();
+    expect(screen.queryByText('accounts@example.test')).not.toBeInTheDocument();
+    fireEvent.change(attention, { target: { value: 'Manual override' } });
+    expect(attention).toHaveValue('Manual override');
+    fireEvent.change(native, { target: { value: 'custom' } });
+    expect(attention).toHaveValue('Manual override');
+    expect(screen.getByRole('button', { name: /alice@example.com/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /alice@example.com/i }));
+    fireEvent.change(screen.getByLabelText('Primary recipient'), { target: { value: 'manual@example.test' } });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.change(native, { target: { value: saved.id } });
+    expect(attention).toHaveValue('Manual override');
+    expect(screen.getByRole('button', { name: /manual@example.test/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Acme Ltd/i }));
+    fireEvent.click(screen.getByText('New Client'));
+    expect(attention).toHaveValue('Other Contact');
+    expect(screen.getByRole('button', { name: /new@example.test/i })).toBeInTheDocument();
+  });
+
   it('does not preselect a default saved site when creating a new quote', () => {
     mockUseAuth.mockReturnValue({
       profile: {

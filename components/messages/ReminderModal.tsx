@@ -11,6 +11,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Textarea } from '@/components/ui/textarea';
 import { extractSuggestionTitleFromNotificationBody, parseSuggestionIdFromCreatedVia } from '@/lib/utils/suggestion-notifications';
 import { SUGGESTION_STATUS_COLORS, SUGGESTION_STATUS_LABELS, type SubmitterSuggestion, type SuggestionUpdateWithUser } from '@/types/faq';
+import Link from 'next/link';
+import { bookingReminderHref } from '@/lib/quotes/booking-reminder';
 import { Bell, Loader2, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { templateConfig } from '@/lib/config/template-config';
@@ -69,6 +71,7 @@ export function ReminderModal({
     () => extractSuggestionTitleFromNotificationBody(message.body),
     [message.body]
   );
+  const quoteHref = bookingReminderHref(message.created_via);
   const isSuggestionNotification = Boolean(
     directSuggestionId
     || fallbackSuggestionTitle
@@ -258,6 +261,10 @@ export function ReminderModal({
             {message.body}
           </div>
         </ScrollArea>
+
+        {quoteHref && (
+          <Button asChild variant="outline" className="self-start"><Link href={quoteHref} onClick={onClose}>Open quote to book</Link></Button>
+        )}
 
         {isSuggestionNotification && (
           <div className="space-y-4">

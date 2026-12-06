@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { canRequestJobRams } from '@/types/quote-rams';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/hooks/useAuth';
@@ -35,10 +36,12 @@ function managerLabel(manager: QuoteRamsEligibleManagerDto) {
 
 export function QuoteRamsActionPanel({
   quoteId,
+  quote,
   active = true,
   onChanged,
 }: {
   quoteId: string;
+  quote?: { status: string; is_latest_version: boolean; commercial_status: string; requester_id: string | null };
   active?: boolean;
   onChanged?: () => void;
 }) {
@@ -53,13 +56,14 @@ export function QuoteRamsActionPanel({
   const [warning, setWarning] = useState<string | null>(null);
   const [documentId, setDocumentId] = useState('');
   const [note, setNote] = useState('');
+  const [requestManagerId, setRequestManagerId] = useState('');
   const [reassignId, setReassignId] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
-  const [pending, setPending] = useState<'complete' | 'reassign' | 'retry' | null>(null);
+  const [pending, setPending] = useState<'request' | 'complete' | 'reassign' | 'retry' | null>(null);
   const requestRef = useRef(0);
   const pendingRef = useRef(false);
 
-  useEffect(() => { setWarning(null); }, [quoteId]);
+  useEffect(() => { setWarning(null); setRequestManagerId(''); }, [quoteId]);
 
   useEffect(() => {
     if (!active || !quoteId) return;
@@ -104,7 +108,7 @@ export function QuoteRamsActionPanel({
     };
   }, [active, quoteId, refreshKey]);
 
-  async function mutate(action: 'complete' | 'reassign' | 'retry-email', payload: Record<string, string>) {
+  async function mutate(action: 'request' | 'complete' | 'reassign' | 'retry-email', payload: Record<string, string>) {
     if (!active || pendingRef.current) return;
     const requestId = requestRef.current;
     pendingRef.current = true;
@@ -122,6 +126,11 @@ export function QuoteRamsActionPanel({
       if (requestId !== requestRef.current) return;
       if (!response.ok || !body || !('action' in body)) {
         const fieldMessage = body && 'field_errors' in body ? body.field_errors?.rams_document_id || body.field_errors?.manager_profile_id : null;
+        if (body && 'eligible_managers' in body && body.eligible_managers) {
+          const managers = body.eligible_managers;
+          setContext((current) => current && ({ ...current, eligible_managers: managers }));
+          setRequestManagerId('');
+        }
         setError(fieldMessage || (body && 'error' in body && body.error ? body.error : 'Unable to update the RAMS action right now.'));
         return;
       }
@@ -149,6 +158,8 @@ export function QuoteRamsActionPanel({
   }
 
   const action = context?.action ?? null;
+  const canRequest = Boolean(active && quotesControlsReady && context && !action && quote && canRequestJobRams(quote));
+  const defaultManager = context?.eligible_managers.find((manager) => manager.profile_id === quote?.requester_id);
   const canComplete = Boolean(
     quotesControlsReady
     && action
@@ -202,6 +213,39 @@ export function QuoteRamsActionPanel({
         <p className="text-muted-foreground">No RAMS action is recorded for this quote.</p>
       ) : null}
 
+      {canRequest && context ? (
+        <div className="flex flex-wrap items-end gap-3">
+          {defaultManager ? (
+            <p className="self-center text-slate-200">Assign to {managerLabel(defaultManager)}</p>
+          ) : (
+            <label className="min-w-40 flex-1 space-y-1">
+              <span className="text-slate-200">RAMS manager</span>
+              <select
+                className="w-full rounded-md border border-slate-600 bg-slate-800 px-2 py-2 text-sm text-white"
+                value={requestManagerId}
+                disabled={pending !== null}
+                onChange={(event) => setRequestManagerId(event.target.value)}
+              >
+                <option value="">Select an active manager</option>
+                {context.eligible_managers.map((manager) => (
+                  <option key={manager.profile_id} value={manager.profile_id}>{managerLabel(manager)}</option>
+                ))}
+              </select>
+              {!context.eligible_managers.length && <span className="text-xs text-amber-200">An active quote manager is needed before requesting RAMS.</span>}
+            </label>
+          )}
+          <Button
+            type="button"
+            disabled={pending !== null || (!defaultManager && !requestManagerId)}
+            onClick={() => void mutate('request', { manager_profile_id: defaultManager?.profile_id || requestManagerId })}
+            className="bg-emerald-400 text-slate-950 hover:bg-emerald-300"
+          >
+            {pending === 'request' && <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />}
+            {pending === 'request' ? 'Requesting RAMS…' : 'Request RAMS'}
+          </Button>
+        </div>
+      ) : null}
+
       {action ? (
         <div className="space-y-1 text-slate-200">
           <p>{action.quote_reference} · {STATUS_LABEL[action.status]}</p>
@@ -223,7 +267,10 @@ export function QuoteRamsActionPanel({
               aria-label="Linked RAMS document"
               value={documentId}
               disabled={pending !== null}
-              onChange={(event) => setDocumentId(event.target.value)}
+              onChange={(event) => {
+                setDocumentId(event.target.value);
+                setError(null);
+              }}
               className="w-full rounded-md border border-slate-600 bg-slate-800 px-2 py-2 text-sm text-white"
             >
               <option value="">Select a linked document</option>

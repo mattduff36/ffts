@@ -36,6 +36,19 @@ describe('customer site normalization', () => {
     }));
   });
 
+  it('preserves omitted contact fields from older clients and validates explicitly supplied changes', () => {
+    const base = { site_name: 'Main Yard', city: 'Newark' };
+    const original = normalizeCustomerSitesPayload({ sites: [base] });
+    expect(original.sites[0]).not.toHaveProperty('primary_contact_name');
+    const changed = normalizeCustomerSitesPayload({ sites: [{ ...base, primary_contact_name: '  Site lead  ',
+      primary_contact_email: 'site@example.test', billing_contact_email: '  ', billing_contact_name: 'Accounts' }] });
+    expect(changed.fieldErrors).toEqual({});
+    expect(changed.sites[0]).toMatchObject({ primary_contact_name: 'Site lead', primary_contact_email: 'site@example.test',
+      billing_contact_email: null, billing_contact_name: 'Accounts' });
+    expect(normalizeCustomerSitesPayload({ sites: [{ ...base, primary_contact_email: 'incomplete', billing_contact_email: 'missing@' }] }).fieldErrors)
+      .toEqual({ 'sites.0.primary_contact_email': 'Enter a valid email address.', 'sites.0.billing_contact_email': 'Enter a valid email address.' });
+  });
+
   it('formats and normalizes the same immutable address snapshot', () => {
     const address = formatCustomerSiteAddress({
       address_line_1: '1 Sample Lane',

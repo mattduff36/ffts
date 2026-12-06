@@ -1249,6 +1249,10 @@ export type Database = {
       }
       customer_sites: {
         Row: {
+          primary_contact_name: string | null
+          primary_contact_email: string | null
+          billing_contact_name: string | null
+          billing_contact_email: string | null
           id: string
           customer_id: string
           site_name: string
@@ -1266,6 +1270,10 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          primary_contact_name?: string | null
+          primary_contact_email?: string | null
+          billing_contact_name?: string | null
+          billing_contact_email?: string | null
           id?: string
           customer_id: string
           site_name: string
@@ -1283,6 +1291,10 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          primary_contact_name?: string | null
+          primary_contact_email?: string | null
+          billing_contact_name?: string | null
+          billing_contact_email?: string | null
           id?: string
           customer_id?: string
           site_name?: string

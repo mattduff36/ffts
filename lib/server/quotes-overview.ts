@@ -15,6 +15,7 @@ import type {
   QuoteOverviewQuoteDetail,
   QuoteOverviewRecordKind,
   QuoteOverviewSummary,
+  QuoteSchedulingState,
 } from '@/app/(dashboard)/quotes/overview-types';
 
 type SupabaseAdminClient = ReturnType<typeof createAdminClient>;
@@ -533,23 +534,17 @@ export function buildOverviewSummary(params: {
 }
 
 async function loadQuotes(admin: SupabaseAdminClient): Promise<QuoteSourceRow[]> {
-  const { data, error } = await admin
-    .from('quotes')
-    .select(`
-      *,
-      customer:customers(
-        id,
-        company_name,
-        short_name,
-        contact_name,
-        contact_email
-      )
-    `)
-    .eq('is_latest_version', true)
-    .order('created_at', { ascending: false });
-
-  if (error) throw error;
-  return (data || []) as QuoteSourceRow[];
+  const quotes: QuoteSourceRow[] = [];
+  const pageSize = 250;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await admin.from('quotes')
+      .select('*, customer:customers(id,company_name,short_name,contact_name,contact_email)')
+      .eq('is_latest_version', true).order('created_at', { ascending: false }).order('id')
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    quotes.push(...(data || []) as QuoteSourceRow[]);
+    if ((data?.length || 0) < pageSize) return quotes;
+  }
 }
 
 async function loadProjects(admin: SupabaseAdminClient): Promise<ProjectSourceRow[]> {
@@ -823,8 +818,19 @@ async function loadOverviewSources(admin: SupabaseAdminClient): Promise<Overview
     loadLabourRowsByReference(admin, references),
   ]);
 
+  const records = buildOverviewRecords({ quotes, projects, invoicesByQuoteId, labourRowsByReference });
+  const stages = new Map<string, Pick<QuoteSchedulingState, 'stage' | 'visit_at'>>();
+  for (let offset = 0; offset < quoteIds.length; offset += 100) {
+    const { data, error } = await admin.from('quote_scheduling_state').select('quote_id,stage,visit_at')
+      .in('quote_id', quoteIds.slice(offset, offset + 100));
+    if (error) throw error;
+    for (const row of data || []) stages.set(row.quote_id, { stage: row.stage, visit_at: row.visit_at });
+  }
+  for (const { item } of records) {
+    item.scheduling = item.kind === 'quote' && item.quote_id ? stages.get(item.quote_id) ?? null : null;
+  }
   return {
-    records: buildOverviewRecords({ quotes, projects, invoicesByQuoteId, labourRowsByReference }),
+    records,
     invoicesByQuoteId,
     labourRowsByReference,
   };

@@ -28,6 +28,7 @@ const CRON_ROUTE_PATHS = new Set([
   '/api/maintenance/sync-dvla-scheduled',
   '/api/actions/generate-fleet-inspection-reminders',
   '/api/quotes/start-alerts-scheduled',
+  '/api/quotes/booking-reminders-scheduled',
   '/api/absence/bank-holidays/seed-scheduled',
 ])
 const LEGACY_SUPABASE_COOKIE_PATTERN = /^sb-.*-auth-token(?:\.[0-9]+)?$/

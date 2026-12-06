@@ -76,6 +76,8 @@ import {
   getQuoteRecipientEmail,
 } from '../quote-quick-actions';
 import { QuoteMarkAsAcceptedDialog } from './QuoteMarkAsAcceptedDialog';
+import { QuoteVisitPanel } from './QuoteVisitPanel';
+import { formatQuoteVisit } from '../overview-types';
 import { QuoteRamsActionPanel } from './QuoteRamsActionPanel';
 
 interface QuoteDetailsModalProps {
@@ -806,7 +808,12 @@ export function QuoteDetailsModal({ open, onClose, quoteId, onQuoteChange, onEdi
       } else {
         applyQuoteState(data.quote);
       }
-      toast.success('Quote updated');
+      if (updates.action === 'set_job_schedule') {
+        toast.success(data.booked_visit ? `Booked for ${formatQuoteVisit(data.booked_visit)}` :
+          updates.start_date ? 'Planning date saved. Use the board to place the returned or cancelled visit.' : 'Schedule updated');
+      } else {
+        toast.success('Quote updated');
+      }
       return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to update this quote right now.';
@@ -1239,7 +1246,7 @@ export function QuoteDetailsModal({ open, onClose, quoteId, onQuoteChange, onEdi
                 <div>
                   <span className="text-muted-foreground">For the attention of</span>
                   <p className="text-white">{quote.attention_name || '—'}</p>
-                  {quote.attention_email && <p className="text-xs text-muted-foreground">{quote.attention_email}</p>}
+                  {recipientEmail && <p className="break-words text-xs text-muted-foreground">Quote recipient: {recipientEmail}</p>}
                   {customerToContacts.length > 0 && (
                     <div className="mt-2 rounded-md border border-slate-700 bg-slate-950/30 p-2">
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Additional customer To</p>
@@ -1453,6 +1460,7 @@ export function QuoteDetailsModal({ open, onClose, quoteId, onQuoteChange, onEdi
                   {activeQuoteId ? (
                     <QuoteRamsActionPanel
                       quoteId={activeQuoteId}
+                      quote={quote}
                       active={open}
                       onChanged={() => {
                         void fetchQuote();
@@ -1497,10 +1505,20 @@ export function QuoteDetailsModal({ open, onClose, quoteId, onQuoteChange, onEdi
                     </div>
                   </div>
 
+                  {quote.is_latest_version && quote.commercial_status === 'open' && ['po_received','in_progress','completed_part','won'].includes(quote.status) && (
+                    <QuoteVisitPanel
+                      key={quote.id}
+                      quoteId={quote.id}
+                      updatedAt={quote.updated_at}
+                      onRecover={canManageSchedule ? () => callAction('set_job_schedule', { start_date: quote.start_date, start_alert_days: quote.start_alert_days }) : undefined}
+                      onChanged={() => { void fetchQuote(true); onRefresh(); }}
+                    />
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label>Start Date</Label>
+                      <Label htmlFor="quote-schedule-start">Start Date</Label>
                       <Input
+                        id="quote-schedule-start"
                         type="date"
                         value={startDate}
                         disabled={!canManageSchedule}
@@ -1686,6 +1704,12 @@ export function QuoteDetailsModal({ open, onClose, quoteId, onQuoteChange, onEdi
                     </div>
                   </div>
 
+                  {(quote.customer_site?.billing_contact_name || quote.customer_site?.billing_contact_email) && (
+                    <div className="rounded-lg border border-slate-700 p-4 text-sm">
+                      <p className="font-semibold text-white">Site billing contact</p>
+                      <p className="mt-1 break-words text-slate-200">{[quote.customer_site.billing_contact_name, quote.customer_site.billing_contact_email].filter(Boolean).join(' / ')}</p>
+                    </div>
+                  )}
                   <div className="rounded-lg border border-slate-700 bg-slate-800/30 p-4 space-y-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>

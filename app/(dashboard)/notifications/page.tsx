@@ -6,6 +6,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
+import { bookingReminderHref } from '@/lib/quotes/booking-reminder';
 import { useQueryState } from 'nuqs';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { usePermissionSnapshot } from '@/lib/hooks/usePermissionSnapshot';
@@ -227,6 +228,7 @@ function NotificationDetailPane({
     );
   }
 
+  const quoteHref = bookingReminderHref(notification.created_via);
   const isToolboxTalk = notification.type === 'TOOLBOX_TALK';
   const hasSigned = notification.status === 'SIGNED';
   const pdfUrl = notification.pdf_file_path ? buildToolboxTalkPdfUrl(notification.pdf_file_path) : null;
@@ -291,6 +293,11 @@ function NotificationDetailPane({
 
           <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-4 pr-5 text-sm leading-6 text-foreground whitespace-pre-wrap">
             {notification.body}
+            {quoteHref && (
+              <div className="mt-4">
+                <Button asChild variant="outline"><Link href={quoteHref}>Open quote to book</Link></Button>
+              </div>
+            )}
           </div>
 
           {isToolboxTalk && pdfUrl && (

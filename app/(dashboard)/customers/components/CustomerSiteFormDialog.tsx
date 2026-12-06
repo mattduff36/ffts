@@ -26,7 +26,10 @@ interface CustomerSiteFormDialogProps {
   onCreated: (site: CustomerSite) => void;
 }
 
-interface SiteDraft {
+import type { SiteContacts } from '@/lib/quotes/site-contacts';
+import { SiteContactFields } from './SiteContactFields';
+
+interface SiteDraft extends SiteContacts {
   site_name: string;
   address_line_1: string;
   address_line_2: string;
@@ -115,6 +118,10 @@ export function CustomerSiteFormDialog({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sites: [{
+            primary_contact_name: form.primary_contact_name,
+            primary_contact_email: form.primary_contact_email,
+            billing_contact_name: form.billing_contact_name,
+            billing_contact_email: form.billing_contact_email,
             site_name: form.site_name,
             address_line_1: form.address_line_1,
             address_line_2: form.address_line_2,
@@ -184,6 +191,7 @@ export function CustomerSiteFormDialog({
               />
               {fieldError('site_name') ? <p className="text-xs text-red-300">{fieldError('site_name')}</p> : null}
             </div>
+            <SiteContactFields id="new-site" site={form} onChange={updateField} errorFor={fieldError} />
             <div className="space-y-2">
               <Label htmlFor="new_site_address_line_1">Address Line 1 *</Label>
               <Input

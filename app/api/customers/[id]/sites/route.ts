@@ -81,6 +81,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       .from('customer_sites')
       .insert({
         customer_id: id,
+        primary_contact_name: siteInput.primary_contact_name,
+        primary_contact_email: siteInput.primary_contact_email,
+        billing_contact_name: siteInput.billing_contact_name,
+        billing_contact_email: siteInput.billing_contact_email,
         site_name: siteInput.site_name,
         address_line_1: siteInput.address_line_1,
         address_line_2: siteInput.address_line_2,

@@ -14,7 +14,26 @@ export interface QuoteOverviewSummary {
   manual_cost_total: number;
 }
 
+export const schedulingStages = ['Awaiting booking', 'Booked', 'Revisit required', 'Revisit booked'] as const;
+export type QuoteSchedulingStage = typeof schedulingStages[number];
+export interface QuoteSchedulingState {
+  stage: QuoteSchedulingStage;
+  first_visit_at: string | null;
+  visit_at: string | null;
+  revisit_id: string | null;
+  reason: string | null;
+  returned_minutes: number | null;
+  can_recover: boolean;
+}
+
+export function formatQuoteVisit(value: string) {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London',
+  }).format(new Date(value));
+}
+
 export interface QuoteOverviewItem {
+  scheduling?: Pick<QuoteSchedulingState, 'stage' | 'visit_at'> | null;
   id: string;
   kind: QuoteOverviewRecordKind;
   reference: string;

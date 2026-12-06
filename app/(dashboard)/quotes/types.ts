@@ -1,3 +1,5 @@
+import type { SiteContacts } from '@/lib/quotes/site-contacts';
+
 export interface QuoteLineItem {
   id?: string;
   description: string;
@@ -21,7 +23,7 @@ export interface CustomerContact {
   updated_by?: string | null;
 }
 
-export interface CustomerSite {
+export interface CustomerSite extends SiteContacts {
   id: string;
   customer_id: string;
   site_name: string;
@@ -281,7 +283,7 @@ export interface Quote {
   start_alert_sent_at: string | null;
   estimated_duration_days: number | null;
   estimated_duration_minutes?: number | null;
-  customer_site?: { site_name: string | null } | null;
+  customer_site?: ({ site_name: string | null } & SiteContacts) | null;
   required_staff_count?: number | null;
   invoice_number: string | null;
   invoice_notes: string | null;

@@ -386,6 +386,7 @@ export function QuotesTable({
       quote.base_quote_reference.toLowerCase().includes(query) ||
       buildQuoteDisplayName(quote).toLowerCase().includes(query) ||
       quote.customer?.company_name?.toLowerCase().includes(query) ||
+      quote.customer?.short_name?.toLowerCase().includes(query) ||
       quote.subject_line?.toLowerCase().includes(query) ||
       quote.attention_name?.toLowerCase().includes(query) ||
       quote.po_number?.toLowerCase().includes(query) ||
@@ -432,7 +433,7 @@ export function QuotesTable({
     }
 
     if (search.trim()) {
-      const q = search.toLowerCase();
+      const q = search.trim().toLowerCase();
       list = list.filter(quote =>
         quoteMatchesSearch(quote, q) ||
         (quote.previous_versions || []).some(version => quoteMatchesSearch(version, q))

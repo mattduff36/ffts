@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { SiteContactFields } from './SiteContactFields';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -106,6 +107,10 @@ export function CustomerFormDialog({ open, onClose, onSubmit, customer }: Custom
         })),
         sites: (customer.sites || []).map(site => ({
           id: site.id,
+          primary_contact_name: site.primary_contact_name || '',
+          primary_contact_email: site.primary_contact_email || '',
+          billing_contact_name: site.billing_contact_name || '',
+          billing_contact_email: site.billing_contact_email || '',
           site_name: site.site_name,
           address_line_1: site.address_line_1 || '',
           address_line_2: site.address_line_2 || '',
@@ -565,6 +570,8 @@ export function CustomerFormDialog({ open, onClose, onSubmit, customer }: Custom
                             className="bg-slate-800 border-slate-600"
                           />
                         </div>
+                        <SiteContactFields id={`customer-site-${index}`} site={site}
+                          onChange={(key, value) => updateSite(index, key, value)} />
                         <div className="space-y-2 sm:col-span-2">
                           <Label htmlFor={`site_address_line_1_${index}`}>Address Line 1 *</Label>
                           <Input

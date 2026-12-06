@@ -2,7 +2,13 @@ export type QuoteRamsActionStatus = 'open' | 'completed' | 'cancelled';
 
 export type QuoteRamsEmailStatus = 'pending' | 'sending' | 'sent' | 'failed' | 'uncertain';
 
-export type QuoteRamsMutationName = 'accept' | 'reassign' | 'complete' | 'retry-email';
+export type QuoteRamsMutationName = 'accept' | 'request' | 'reassign' | 'complete' | 'retry-email';
+
+/** Operational jobs for which the office can still commission RAMS. */
+export function canRequestJobRams(quote: { status: string; is_latest_version: boolean; commercial_status: string }): boolean {
+  return quote.is_latest_version && quote.commercial_status === 'open'
+    && ['po_received', 'in_progress', 'completed_part', 'won'].includes(quote.status);
+}
 
 /** Quote-scoped RAMS action. Safe for the quote UI; no prices, customer, or scope. */
 export interface QuoteRamsActionDto {

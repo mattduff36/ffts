@@ -77,7 +77,8 @@ function createPaginatedQuoteQuery(
 ) {
   const query = createQueryableResult(rows, error);
   const range = vi.fn().mockReturnValue(query);
-  const order = vi.fn().mockReturnValue({ range });
+  const order = vi.fn();
+  order.mockReturnValue({ order, range });
 
   return { query, order, range };
 }

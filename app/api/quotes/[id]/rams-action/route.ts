@@ -7,6 +7,7 @@ import {
   completeQuoteRams,
   getQuoteRamsContext,
   reassignQuoteRams,
+  requestJobRams,
   retryQuoteRamsEmail,
 } from '@/lib/server/quote-rams-actions';
 import type { QuoteRamsErrorBody, QuoteRamsMutationName } from '@/types/quote-rams';
@@ -21,7 +22,7 @@ interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
-const MUTATIONS = new Set<QuoteRamsMutationName>(['accept', 'reassign', 'complete', 'retry-email']);
+const MUTATIONS = new Set<QuoteRamsMutationName>(['accept', 'request', 'reassign', 'complete', 'retry-email']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function errorResponse(error: QuoteRamsActionError) {
@@ -91,6 +92,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     if (action === 'accept') {
       const result = await acceptQuoteRams({ quoteId: id, actorUserId: user.id, managerProfileId });
+      return privateJson(result);
+    }
+    if (action === 'request') {
+      const result = await requestJobRams({ quoteId: id, actorUserId: user.id, managerProfileId });
       return privateJson(result);
     }
     if (action === 'reassign') {

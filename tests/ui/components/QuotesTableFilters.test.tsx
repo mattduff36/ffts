@@ -98,7 +98,7 @@ function buildQuote(overrides: Partial<Quote>): Quote {
     customer: {
       id: 'customer-1',
       company_name: overrides.customer?.company_name || 'Customer Ltd',
-      short_name: null,
+      short_name: overrides.customer?.short_name ?? null,
     },
     previous_versions: [],
     invoice_summary: {
@@ -356,6 +356,18 @@ describe('QuotesTable filters', () => {
 
     expect(within(tableBody as HTMLElement).getByText('59999-LC')).toBeInTheDocument();
     expect(screen.queryByText('Showing 50 of 51 quotes')).not.toBeInTheDocument();
+  });
+
+  it('finds a customer by an unrelated short name beyond the first page', () => {
+    const quotes = buildPaginationQuotes({
+      quote_reference: '59999-LC',
+      customer: { id: 'customer-0', company_name: 'Development Customer Ltd', short_name: 'Bluebird' },
+    });
+    const { container } = render(<QuotesTable quotes={quotes} statusCounts={buildStatusCounts(quotes)} onRowClick={vi.fn()} />);
+    const rows = within(container.querySelector('tbody')!);
+    expect(rows.queryByText('59999-LC')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Search quotes...'), { target: { value: '  BLUEbird  ' } });
+    expect(rows.getByText('59999-LC')).toBeInTheDocument();
   });
 
   it('filters the full result set before paginating rows', () => {

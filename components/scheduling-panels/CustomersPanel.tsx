@@ -11,6 +11,8 @@ import { PanelAccess } from './PanelAccess';
 import { panelRequest, usePanelList } from './panel-data';
 
 const CustomerFormDialog = dynamic(() => import('@/app/(dashboard)/customers/components/CustomerFormDialog').then(module => module.CustomerFormDialog));
+import { SiteContactSummary } from '@/app/(dashboard)/customers/components/SiteContactSummary';
+
 const CustomerSiteFormDialog = dynamic(() => import('@/app/(dashboard)/customers/components/CustomerSiteFormDialog').then(module => module.CustomerSiteFormDialog));
 const QuotesPanel = dynamic(() => import('./QuotesPanel').then(module => module.QuotesPanel));
 
@@ -74,6 +76,7 @@ export function CustomersPanel() {
         {(customer.sites || []).map(site => <div key={site.id} className="rounded-lg border border-slate-700 p-3">
           <h4 className="font-medium">{site.site_name}{site.is_default ? ' (default)' : ''}{!site.is_active ? ' (inactive)' : ''}</h4>
           <p className="text-sm text-slate-400">{[site.address_line_1, site.address_line_2, site.city, site.county, site.postcode].filter(Boolean).join(', ')}</p>
+          <SiteContactSummary site={site} />
           {site.notes && <p className="mt-1 whitespace-pre-wrap text-sm">{site.notes}</p>}
         </div>)}
         {!customer.sites?.length && <p className="text-sm text-slate-400">No sites yet.</p>}

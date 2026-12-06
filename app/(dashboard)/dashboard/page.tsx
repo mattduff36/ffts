@@ -14,7 +14,8 @@ import { templateConfig } from '@/lib/config/template-config';
 import { useTabletMode } from '@/components/layout/tablet-mode-context';
 import Link from 'next/link';
 import Image from 'next/image';
-import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
+import { useContext, useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
+import { PilotAvailable } from '@/components/workbooks/PilotLink';
 import {
   CheckCircle2,
   ChevronRight,
@@ -85,6 +86,7 @@ function getInitials(fullName: string | null | undefined): string {
 }
 
 export default function DashboardPage() {
+  const workbooksAvailable = useContext(PilotAvailable);
   const {
     profile,
     isManager,
@@ -415,7 +417,7 @@ export default function DashboardPage() {
     loadDashboardMetrics,
   ]);
 
-  const visibleManagerTiles = getFilteredNavByPermissions(managerNavItems, userPermissions, effectiveIsAdmin);
+  const visibleManagerTiles = getFilteredNavByPermissions(managerNavItems, userPermissions, effectiveIsAdmin, workbooksAvailable && (effectiveIsManager || effectiveIsAdmin));
   const visibleAdminTiles = getFilteredNavByPermissions(adminNavItems, userPermissions, effectiveIsAdmin);
   const renderedManagerTiles = visibleManagerTiles.filter(link => link.href !== '/absence/manage');
   const renderedManagementTiles = [...renderedManagerTiles, ...visibleAdminTiles];
@@ -423,7 +425,8 @@ export default function DashboardPage() {
     userPermissions,
     effectiveIsManager,
     effectiveIsAdmin,
-    hasRAMSAssignments
+    hasRAMSAssignments,
+    workbooksAvailable
   );
   const navigationQuickActionTiles = getEnabledFormsForNavigation(visibleEmployeeNavigation);
   const remindersTile = formTypes.find(formType => formType.id === 'reminders');

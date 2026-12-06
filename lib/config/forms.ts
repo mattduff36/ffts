@@ -1,4 +1,5 @@
 import { 
+  BookOpen,
   FileText, 
   BellRing,
   ClipboardCheck,
@@ -89,6 +90,16 @@ export const FORM_TYPES: FormType[] = [
     href: '/projects',
     listHref: '/projects',
     color: 'rams',
+    enabled: true,
+  },
+  {
+    id: 'workbooks',
+    title: 'Workbooks',
+    description: 'Site surveys, risk assessments and job sheets',
+    icon: BookOpen,
+    href: '/workbooks',
+    listHref: '/workbooks',
+    color: 'brand-yellow',
     enabled: true,
   },
   {

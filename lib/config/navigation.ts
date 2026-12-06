@@ -12,6 +12,7 @@
  */
 
 import {
+  BookOpen,
   Home,
   FileText,
   ClipboardCheck,
@@ -50,6 +51,7 @@ const clientNavigationPriorityHrefs: string[] = [
   '/projects',
   '/scheduling',
   '/scheduling/my',
+  '/workbooks',
   '/inventory',
   '/quotes',
   '/customers',
@@ -177,7 +179,10 @@ export const employeeNavItems: NavItem[] = orderNavItemsForClientPriorities(base
  * - Top navigation bar (mobile menu)
  * - Left sidebar navigation
  */
+const workbooksNavItem: NavItem = { href: '/workbooks', label: 'Workbooks', icon: BookOpen, module: 'scheduling' };
+
 const baseManagerNavItems: NavItem[] = [
+  { ...workbooksNavItem, category: 'manager' },
   { 
     href: '/approvals', 
     label: 'Approvals', 
@@ -315,9 +320,13 @@ export function getFilteredEmployeeNav(
   userPermissions: Set<ModuleName>,
   isManager: boolean,
   isAdmin: boolean,
-  hasRAMSAssignments: boolean
+  hasRAMSAssignments: boolean,
+  workbooksAvailable = false
 ): NavItem[] {
-  return employeeNavItems.filter(item => {
+  const items = workbooksAvailable && !isManager && !isAdmin
+    ? orderNavItemsForClientPriorities([...employeeNavItems, { ...workbooksNavItem, category: 'employee' }])
+    : employeeNavItems;
+  return items.filter(item => {
     // For items with dropdown children, check if user has access to ANY child
     if (item.dropdownItems && item.dropdownItems.length > 0) {
       const hasAccessToAnyChild = item.dropdownItems.some(child => {
@@ -347,14 +356,13 @@ export function getFilteredEmployeeNav(
 export function getFilteredNavByPermissions(
   items: NavItem[],
   userPermissions: Set<ModuleName>,
-  isAdmin: boolean
+  isAdmin: boolean,
+  showWorkbooks = false
 ): NavItem[] {
-  if (isAdmin) {
-    return items;
-  }
 
   return items.filter((item) => {
-    if (!item.module) {
+    if (item.href === '/workbooks' && !showWorkbooks) return false;
+    if (isAdmin || !item.module) {
       return true;
     }
     return userPermissions.has(item.module);

@@ -1,6 +1,5 @@
 'use client';
 
-import {PilotLink} from '@/components/workbooks/PilotLink';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
@@ -19,7 +18,8 @@ import {
   Shield,
   Check
 } from 'lucide-react';
-import { useCallback, useEffect, useState, useRef } from 'react';
+import { useContext, useCallback, useEffect, useState, useRef } from 'react';
+import { PilotAvailable } from '@/components/workbooks/PilotLink';
 import { schedulingPanelForLink, type SchedulingPanelModule } from '@/lib/client/scheduling-panel-events';
 import { usePermissionSnapshot } from '@/lib/hooks/usePermissionSnapshot';
 import { usePendingAbsenceCount } from '@/lib/hooks/useNavMetrics';
@@ -56,6 +56,7 @@ const HOVER_EXPAND_DELAY_MS = 150;
 const SchedulingNavPanel = dynamic(() => import('@/components/scheduling-panels/SchedulingNavPanel').then(module => module.SchedulingNavPanel));
 
 export function SidebarNav({ open, onToggle }: SidebarNavProps) {
+  const workbooksAvailable = useContext(PilotAvailable);
   const pathname = usePathname();
   const [schedulingPanel, setSchedulingPanel] = useState<SchedulingPanelModule | null>(null);
   const panelTriggerRef = useRef<HTMLAnchorElement | null>(null);
@@ -310,7 +311,7 @@ export function SidebarNav({ open, onToggle }: SidebarNavProps) {
     return null;
   }
 
-  const managerLinks = getFilteredNavByPermissions(managerNavItems, userPermissions, isAdmin);
+  const managerLinks = getFilteredNavByPermissions(managerNavItems, userPermissions, isAdmin, workbooksAvailable && (isManager || isAdmin));
   const sidebarManagerLinks = managerLinks.filter((link) => link.href !== '/absence/manage');
   const adminLinks = getFilteredNavByPermissions(adminNavItems, userPermissions, isAdmin);
   const hasAnyManagementLinks = sidebarManagerLinks.length > 0 || adminLinks.length > 0;
@@ -567,7 +568,6 @@ export function SidebarNav({ open, onToggle }: SidebarNavProps) {
 
         {/* Navigation */}
         <div className={`scrollbar-hidden overflow-y-auto overflow-x-hidden py-4 ${isSuperAdmin ? 'h-[calc(100dvh-10rem)]' : 'h-[calc(100dvh-8.25rem)]'}`}>
-          <div className="px-3"><PilotLink/></div>
           {/* Manager Links */}
           {(isManager || isAdmin) && sidebarManagerLinks.length > 0 && (
           <div className="px-3 mb-6">

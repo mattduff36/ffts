@@ -24,7 +24,8 @@ import {
   MonitorSmartphone,
   UserCircle2,
 } from 'lucide-react';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useContext, useState, useEffect, useRef, useCallback } from 'react';
+import { PilotAvailable } from '@/components/workbooks/PilotLink';
 import { NotificationPanel } from '@/components/messages/NotificationPanel';
 import { TabletModeToggleActions } from '@/components/layout/TabletModeToggleActions';
 import { useTabletMode } from '@/components/layout/tablet-mode-context';
@@ -149,6 +150,7 @@ function checkStandaloneMode(): boolean {
 const MOBILE_MENU_ANIMATION_MS = 300;
 
 export function Navbar() {
+  const workbooksAvailable = useContext(PilotAvailable);
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { user, profile, signOut, isAdmin, isManager, isActualSuperAdmin, isViewingAs } = useAuth();
@@ -533,14 +535,16 @@ export function Navbar() {
     userPermissions,
     effectiveIsManager,
     effectiveIsAdmin,
-    hasRAMSAssignments
+    hasRAMSAssignments,
+    workbooksAvailable
   );
 
   // Manager/admin links for mobile menu only (using shared config)
   const managerLinks = getFilteredNavByPermissions(
     managerNavItems,
     userPermissions,
-    effectiveIsAdmin
+    effectiveIsAdmin,
+    workbooksAvailable && (effectiveIsManager || effectiveIsAdmin)
   );
   const mobileManagerLinks = managerLinks.filter((item) => item.href !== '/absence/manage');
   const adminLinks = getFilteredNavByPermissions(

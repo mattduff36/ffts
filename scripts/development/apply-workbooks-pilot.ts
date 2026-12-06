@@ -9,6 +9,7 @@ async function main() {
   const client = new pg.Client(developmentPgOptions(env));
   await client.connect();
   try {
+    await client.query(fs.readFileSync(path.resolve('supabase/migrations/20261206220000_workbooks.sql'),'utf8'));
     await client.query(
       fs.readFileSync(path.resolve('scripts/development/workbooks-schema.sql'), 'utf8')
     );

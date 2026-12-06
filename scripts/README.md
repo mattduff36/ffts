@@ -240,3 +240,4 @@ The migration itself is applied separately through the reviewed `pg.Client` path
 ## Private Workbooks pilot
 
 On the dedicated development target, run `npm run dev:workbooks:setup` to create the private schema and the Willow Field sample site. With the local app running, `npm run dev:workbooks:reminders` checks for due in-app reminders once per minute. Restart this process if it stops. Setup is repeatable. Neither command belongs in a hosted deployment. See `docs/guides/WORKBOOKS_PILOT.md` for the office-to-crew demonstration and review steps.
+The production release uses the schema-only migration 20261206220000_workbooks.sql and the Vercel Workbooks schedule. It starts without fixture sites or pending notifications. The development-only setup adds its synthetic site separately.

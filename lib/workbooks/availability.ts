@@ -1,0 +1,11 @@
+import { getDevelopmentTargetAvailabilityReason } from '../utils/development-target';
+
+export function workbooksAvailable(env: NodeJS.ProcessEnv) {
+  if (env.VERCEL)
+    return (
+      env.VERCEL === '1' &&
+      env.VERCEL_ENV === 'production' &&
+      env.FFTS_DATA_ENVIRONMENT !== 'development'
+    );
+  return !getDevelopmentTargetAvailabilityReason(env);
+}

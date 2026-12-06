@@ -2,6 +2,10 @@
   "regions": ["iad1"],
   "crons": [
     {
+      "path": "/api/workbooks/tick",
+      "schedule": "30 7 * * *"
+    },
+    {
       "path": "/api/maintenance/sync-dvla-scheduled",
       "schedule": "0 2 * * *"
     },

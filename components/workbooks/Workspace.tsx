@@ -391,6 +391,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                   value={site || data.sites[0]?.id || ''}
                   onChange={(e) => setSite(e.target.value)}
                 >
+                  {!data.sites.length && <option value="">Choose a site in Customers first</option>}
                   {data.sites.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.customer} · {s.site_name}
@@ -398,6 +399,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                   ))}
                 </select>
               </label>
+              {!data.sites.length && <p className="text-sm text-muted-foreground">Open a saved site in <a className="underline" href="/customers">Customers</a> and select Site surveys to start its first survey.</p>}
               <label>
                 Published template
                 <select
@@ -417,7 +419,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
               <div className="self-end">
                 <Button
                   className={schedulingControlStyles.primary}
-                  disabled={busy || !templates.length}
+                  disabled={busy || !templates.length || !data.sites.length}
                 >
                   Open survey
                 </Button>

@@ -29,7 +29,7 @@ const CRON_ROUTE_PATHS = new Set([
   '/api/actions/generate-fleet-inspection-reminders',
   '/api/quotes/start-alerts-scheduled',
   '/api/quotes/booking-reminders-scheduled',
-  ...(process.env.FFTS_DATA_ENVIRONMENT === 'development' && !process.env.VERCEL ? ['/api/workbooks/tick'] : []),
+  '/api/workbooks/tick',
   '/api/absence/bank-holidays/seed-scheduled',
 ])
 const LEGACY_SUPABASE_COOKIE_PATTERN = /^sb-.*-auth-token(?:\.[0-9]+)?$/

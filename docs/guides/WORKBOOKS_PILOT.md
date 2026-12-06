@@ -1,6 +1,6 @@
 # Private Workbooks pilot
 
-Open /workbooks in the authenticated development app on port 4000. The pilot requires the dedicated FFTS development target. Do not apply its private schema or enable routes on hosted environments.
+Open /workbooks in the signed-in FFTS production app, or in the verified local development app on port 4000. On production, open Designer to see the starter survey or open a saved customer site and choose Site surveys to start field work. The production migration creates only the private server-managed schema. Production uses real FFTS identities, starts with no jobs or events, and checks due inbox reminders at 07:30 UTC. Preview deployments keep Workbooks disabled. The fixture setup and browser checks below are development-only.
 
 | Stage | Deliverable | Running UI and UX acceptance |
 | --- | --- | --- |

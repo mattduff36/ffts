@@ -1,9 +1,7 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
-import {
-  getDevelopmentTargetAvailabilityReason,
-  requireDevelopmentTarget,
-} from '@/lib/utils/development-target';
+import { requireDevelopmentTarget } from '@/lib/utils/development-target';
+import { workbooksAvailable } from '@/lib/workbooks/availability';
 import { requireSchedulingAccess } from '@/lib/server/scheduling-auth';
 
 export class PilotError extends Error {
@@ -15,8 +13,7 @@ export class PilotError extends Error {
   }
 }
 export async function pilotActor() {
-  if (getDevelopmentTargetAvailabilityReason(process.env) || process.env.VERCEL)
-    throw new PilotError('Not found', 404);
+  if (!workbooksAvailable(process.env)) throw new PilotError('Not found', 404);
   const access = await requireSchedulingAccess();
   if (!access.allowed || !access.userId)
     throw new PilotError(access.error || 'Sign in required', access.status);
@@ -45,6 +42,12 @@ export function pilotFailure(error: unknown) {
 export function localMutation(request: Request) {
   const origin = request.headers.get('origin');
   if (!origin) return;
+  if (process.env.VERCEL) {
+    const expected = new URL(request.url);
+    if (expected.protocol !== 'https:' || origin !== expected.origin)
+      throw new PilotError('Origin mismatch.', 403);
+    return;
+  }
   const target = new URL(requireDevelopmentTarget(process.env).appOrigin);
   const allowed = new Set([
     target.origin,

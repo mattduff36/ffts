@@ -1327,8 +1327,8 @@ export function QuoteDetailsModal({ open, onClose, quoteId, onQuoteChange, onEdi
 
               <Separator className="bg-slate-700" />
 
-              <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-                <TabsList className="bg-slate-800 text-slate-300">
+              <Tabs value={activeTab} onValueChange={setActiveTab} className="@container w-full">
+                <TabsList aria-label="Quote details" className="grid w-full grid-cols-2 gap-y-1 bg-slate-800 text-slate-300 @min-[18rem]:grid-cols-3 @min-[38rem]:grid-cols-6 [&>[role=tab]]:min-w-0 [&>[role=tab]]:px-1">
                   <TabsTrigger value="overview">Overview</TabsTrigger>
                   <TabsTrigger value="workflow">Workflow</TabsTrigger>
                   <TabsTrigger value="invoices">Invoices</TabsTrigger>

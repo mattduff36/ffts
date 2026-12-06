@@ -2,6 +2,24 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.1.0
+
+**GIT COMMIT MESSAGE**
+`feat(layout): update Navigation and Dashboard`
+
+**PUSHED AT**
+2026-12-06T22:00:15.409Z
+
+**WHAT CHANGED**
+Update Navigation and Dashboard.
+
+**VERSION HISTORY DETAILS**
+- Updated Navigation and Dashboard, with changes to interface components, shared logic, and automated tests.
+- Updated dashboard, with changes to app screens.
+
+**COMMITS IN THIS RELEASE**
+- `feat(layout): update Navigation and Dashboard`
+
 ## 1226.0.1
 
 **GIT COMMIT MESSAGE**

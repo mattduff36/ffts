@@ -2,6 +2,29 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.0.0
+
+**GIT COMMIT MESSAGE**
+`chore(release): reset release version for 1226`
+
+**PUSHED AT**
+2026-12-06T18:54:38.197Z
+
+**WHAT CHANGED**
+No conventional commit details were available for this release.
+
+**VERSION HISTORY DETAILS**
+- Updated quotes, with changes to background routes, app screens, interface components, shared logic, shared typing, automated tests, data storage, and documentation.
+- Updated customers, with changes to background routes, app screens, interface components, shared logic, automated tests, and data storage.
+- Updated data storage, with changes to shared typing and data storage.
+- Updated reminders, with changes to background routes, interface components, shared logic, automated tests, data storage, and documentation.
+- Updated actions, with changes to background routes, app screens, shared logic, and automated tests.
+- Updated projects, with changes to background routes, shared logic, shared typing, and automated tests.
+- Updated help and FAQ, with changes to documentation.
+- Updated notifications, with changes to app screens and interface components.
+
+**COMMITS IN THIS RELEASE**
+
 ## 1126.4.1
 
 **GIT COMMIT MESSAGE**

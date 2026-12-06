@@ -2,6 +2,30 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.0.1
+
+**GIT COMMIT MESSAGE**
+`fix(layout): update Navigation, Help and FAQ, and Data storage`
+
+**PUSHED AT**
+2026-12-06T21:41:21.847Z
+
+**WHAT CHANGED**
+Update Navigation, Help and FAQ, and Data storage.
+
+**VERSION HISTORY DETAILS**
+- Updated reminders, with changes to shared logic, automation scripts, and automated tests.
+- Updated PDF documents, with changes to shared logic and automated tests.
+- Updated help and FAQ, with changes to automated tests and documentation.
+- Updated reports, with changes to app screens and shared logic.
+- Updated Navigation, Help and FAQ, and Data storage, with changes to app screens and interface components.
+- Updated quotes, with changes to app screens and automated tests.
+- Updated data storage, with changes to data storage.
+- Updated actions, with changes to app screens.
+
+**COMMITS IN THIS RELEASE**
+- `fix(layout): update Navigation, Help and FAQ, and Data storage`
+
 ## 1226.0.0
 
 **GIT COMMIT MESSAGE**

@@ -1,5 +1,33 @@
 [
   {
+    "version": "1226.0.1",
+    "updateKind": "minor",
+    "title": "Navigation improvements",
+    "description": "Updated Navigation, Help and FAQ, and Data storage.",
+    "summary": "Updated Navigation, Help and FAQ, and Data storage.",
+    "details": [
+      "Updated reminders, with changes to shared logic, automation scripts, and automated tests.",
+      "Updated PDF document documents, with changes to shared logic and automated tests.",
+      "Updated help and FAQ, with changes to automated tests and documentation.",
+      "Updated reports, with changes to app screens and shared logic.",
+      "Updated Navigation, Help and FAQ, and Data storage, with changes to app screens and interface components.",
+      "Updated quotes, with changes to app screens and automated tests.",
+      "Updated data storage, with changes to data storage.",
+      "Updated actions, with changes to app screens."
+    ],
+    "areas": [
+      "Navigation",
+      "Help",
+      "FAQ",
+      "Data storage"
+    ],
+    "areaKeys": [
+      "navigation",
+      "data-storage"
+    ],
+    "pushedAt": "2026-12-06T21:41:21.847Z"
+  },
+  {
     "version": "1226.0.0",
     "updateKind": "minor",
     "title": "Release automation maintenance update",

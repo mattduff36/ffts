@@ -7,6 +7,7 @@ import {
   QueryClientProvider,
 } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
+import {usePathname} from 'next/navigation';
 import { useState } from 'react';
 import { useSoftRefresh } from '@/lib/hooks/useSoftRefresh';
 import { isSoftRefreshPaused } from '@/lib/client/soft-refresh';
@@ -28,6 +29,7 @@ function ActiveQueryRefresh({ client }: { client: QueryClient }) {
 }
 
 export function QueryProvider({ children }: { children: React.ReactNode }) {
+  const pathname=usePathname();
   const [queryClient] = useState(
     () => {
       const handledQueryErrorCounts = new Map<string, number>();
@@ -110,7 +112,7 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <ActiveQueryRefresh client={queryClient} />
       {children}
-      {process.env.NODE_ENV === 'development' ? <ReactQueryDevtools initialIsOpen={false} /> : null}
+      {process.env.NODE_ENV === 'development' && !pathname?.startsWith('/workbooks') ? <ReactQueryDevtools initialIsOpen={false} /> : null}
     </QueryClientProvider>
   );
 }

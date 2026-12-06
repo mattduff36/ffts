@@ -1,0 +1,323 @@
+import { expect as baseExpect, type Browser, type Page } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { verifyDevelopmentAppTarget } from '../helpers/preflight';
+import { getTestUser } from '../helpers/auth';
+import { ensureSensitiveModuleAccess } from '../helpers/sensitive-access';
+
+const expect = baseExpect.configure({ timeout: 30_000 });
+
+export async function runWorkbookPilotJourney(browser: Browser, outputDir: string) {
+  const { appOrigin } = await verifyDevelopmentAppTarget();
+  await mkdir(outputDir, { recursive: true });
+  const admin = await browser.newContext({
+    baseURL: appOrigin,
+    viewport: { width: 1440, height: 940 },
+  });
+  const crew = await browser.newContext({
+    baseURL: appOrigin,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  async function workspace(page: Page, role: 'admin' | 'employee') {
+    {
+      const account = getTestUser(role);
+      const response = await page.request.post('/api/auth/login', {
+        data: { email: account.email, password: account.password },
+      });
+      expect(
+        response.status(),
+        'Test account authenticates against the verified development app'
+      ).toBe(200);
+    }
+    if (role === 'admin') await ensureSensitiveModuleAccess(page, { role, moduleName: 'quotes' });
+    const first = await page.goto('/workbooks', { waitUntil: 'domcontentloaded', timeout: 90000 });
+    if (!first?.ok() || !page.url().includes('/workbooks'))
+      throw new Error(
+        role +
+          ' Workbooks navigation failed: ' +
+          first?.status() +
+          ' ' +
+          new URL(page.url()).pathname
+      );
+
+    await expect(page.getByRole('heading', { name: 'Workbooks', exact: true }))
+      .toBeVisible({ timeout: 45000 })
+      .catch(async (err) => {
+        const head = (await page.locator('h1,h2').allTextContents()).slice(0, 3).join(' ');
+        throw new Error(
+          role + ' page ' + new URL(page.url()).pathname + ' headings ' + head + ': ' + err.message
+        );
+      });
+  }
+  async function frame(page: Page, stage: string) {
+    const original = page.viewportSize()!;
+    for (const [mode, width, height] of [
+      ['desktop', 1440, 940],
+      ['phone', 390, 844],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const heading = page.getByRole('heading', { name: 'Workbooks', exact: true });
+      await heading.evaluate((el) => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+          parent.scrollTo({ top: 0, behavior: 'instant' });
+        }
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      });
+      await expect(heading).toBeInViewport();
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done()))
+          )
+      );
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), {
+          timeout: 10000,
+          message: stage + ' fits ' + mode + ' viewport',
+        })
+        .toBeTruthy();
+      await page.screenshot({
+        animations: 'disabled',
+        path: join(outputDir, stage + '-' + mode + '.png'),
+      });
+    }
+    await page.setViewportSize(original);
+  }
+  try {
+    const p = await admin.newPage(),
+      c = await crew.newPage();
+    p.setDefaultTimeout(45000);
+    c.setDefaultTimeout(45000);
+    p.setDefaultNavigationTimeout(90000);
+    c.setDefaultNavigationTimeout(90000);
+    await Promise.all([workspace(p, 'admin'), workspace(c, 'employee')]);
+    const title = 'Pilot acceptance ' + new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const runList = async (page: Page) =>
+      (await (await page.request.get('/api/workbooks')).json()).runs as {
+        id: string;
+        revision: number;
+        title: string;
+        quoteId: string;
+        visitId: string;
+        template: { sections: { fields: { type: string; audience?: string }[] }[] };
+        stage: string;
+        outcome: string;
+      }[];
+    const btn = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+    await btn(p, 'Start site survey').click();
+    await p.getByLabel('Survey title', { exact: true }).fill(title);
+    await p
+      .getByRole('combobox', { name: /Customer site/ })
+      .selectOption('ede60000-0000-4000-8000-000000000002');
+    await p
+      .getByRole('combobox', { name: /Published template/ })
+      .selectOption({ value: 'arboricultural-survey' });
+    const starting = p.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/workbooks' && r.request().method() === 'POST'
+    );
+    await btn(p, 'Open survey').click();
+    const sr = await starting;
+    if (sr.status() !== 200)
+      throw new Error('Survey creation ' + sr.status() + ': ' + (await sr.text()).slice(0, 180));
+    await expect(btn(p, 'Submit survey')).toBeVisible({ timeout: 45000 });
+    const opened = (await runList(p)).find((r) => r.title === title)!;
+    expect(opened).toBeDefined();
+    const entry = appOrigin + '/workbooks?run=' + opened.id;
+    expect((await runList(c)).some((r) => r.id === opened.id)).toBe(false);
+    expect(
+      (
+        await c.request.post('/api/workbooks', {
+          data: { action: 'save', id: opened.id, revision: opened.revision, patch: {} },
+        })
+      ).status()
+    ).toBe(404);
+    expect((await c.request.get('/api/workbooks/templates')).status()).toBe(403);
+    await btn(p, 'Submit survey').focus();
+    await p.keyboard.press('Enter');
+    await expect(p.getByRole('alert').filter({ hasText: 'Check these entries' })).toBeVisible();
+    await p.getByLabel('Tree or work item (required)').fill('T1 Lime canopy reduction');
+    await p
+      .getByLabel('Description and proposed work')
+      .fill('Reduce the lower canopy above the pedestrian path.');
+    await p.getByLabel('Estimated cost (£)').fill('190');
+    await p.getByLabel('Timescale and billable resources').fill('PRIVATE COST EVIDENCE');
+    for (const [i, t] of [
+      'T2 Hedge clearance',
+      'T3 Stump survey',
+      'T4 Remove arisings',
+    ].entries()) {
+      await btn(p, 'Add entry').click();
+      await p
+        .getByLabel('Tree or work item (required)')
+        .nth(i + 1)
+        .fill(t);
+    }
+    const picture = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=',
+      'base64'
+    );
+    await p
+      .getByLabel('Item photographs', { exact: true })
+      .first()
+      .setInputFiles({ name: 'test-canopy.png', mimeType: 'image/png', buffer: picture });
+    await p.getByLabel('Photo 1 caption').fill('Synthetic canopy evidence');
+    await frame(p, '02-site-survey');
+    await btn(p, 'Next worksheet').click();
+    const select = (l: string, v: string) =>
+      p.getByLabel(l + ' (required)', { exact: true }).selectOption(v);
+    await p.getByLabel('Nearest welfare arrangements (required)').fill('Synthetic welfare cabin');
+    await select('Can vehicles directly access every work item?', 'No');
+    await p.getByLabel('Nearest suitable vehicle access').fill('Pedestrian gate');
+    await p.getByLabel('Arrangements for arisings (required)').fill('Chip on site');
+    await select('Is work at height required?', 'No');
+    await select('Are there obvious site risks?', 'Yes');
+    await select('Is the site within a conservation area?', 'Check required');
+    await select('Are there tree preservation orders on site?', 'Check required');
+    await select('Do felling licence obligations apply?', 'No');
+    await select('Are there signs of wildlife from ground level?', 'No');
+    await select('Likelihood of disturbing wildlife (1 high, 5 low)', '5');
+    await select('Will an ecologist be required?', 'No');
+    await select('Will a wildlife assessment be required on the day?', 'Yes');
+    await p.getByLabel('Survey worksheet', { exact: true }).selectOption('risks');
+    await p.getByLabel('Identified risk (required)').fill('Footpath access');
+    await p.getByLabel('Control measures (required)').fill('Use barriers');
+    await p.getByLabel('Survey worksheet', { exact: true }).selectOption('equipment');
+    for (const n of ['Ground saws', 'Barriers', 'First aid kit'])
+      await p.getByRole('checkbox', { name: n, exact: true }).check();
+    await select('Is hired-in plant required?', 'Yes');
+    await p
+      .getByLabel('Hire requirements and duration (required)')
+      .fill('Tracked platform for one morning');
+    const save = p.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/workbooks' && r.request().method() === 'POST'
+    );
+    await btn(p, 'Save draft').click();
+    const saved = await save;
+    if (!saved.ok())
+      throw new Error('Survey draft ' + saved.status() + ': ' + (await saved.text()).slice(0, 230));
+    await expect(p.getByText('Saved to FFTS.', { exact: true })).toBeVisible();
+    await p.goto(entry, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    const advancing = p.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/workbooks' && r.request().method() === 'POST'
+    );
+    await btn(p, 'Submit survey').click();
+    const step = await advancing;
+    if (!step.ok())
+      throw new Error('Survey advance ' + step.status() + ': ' + (await step.text()).slice(0, 220));
+    await expect(btn(p, 'Submit assessment')).toBeVisible({ timeout: 30000 });
+    await btn(p, 'Review for quote').click();
+    await expect(p.getByLabel('Description', { exact: true }).first()).toHaveValue(/T1 Lime/);
+    const visitDay = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    await p.getByLabel('Book first visit on (optional)').fill(visitDay);
+    const posted = p.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/quotes' && r.request().method() === 'POST'
+    );
+    await btn(p, 'Create draft quote').click();
+    const qr = await posted;
+    if (!qr.ok())
+      throw new Error('Quote creation ' + qr.status() + ': ' + (await qr.text()).slice(0, 400));
+    await btn(p, 'Assign visit pack').click();
+    await p
+      .getByRole('combobox', { name: /Visit lead/ })
+      .selectOption(getTestUser('employee').userId!);
+    await btn(p, 'Assign pack').click();
+    await expect
+      .poll(async () => (await runList(c)).some((r) => r.id === opened.id), {
+        timeout: 45000,
+        message: 'Assigned visit is visible to crew',
+      })
+      .toBe(true);
+    await c.goto(entry, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await expect(btn(c, 'Submit assessment')).toBeVisible({ timeout: 30000 });
+    await frame(c, '03-day-assessment');
+    const crewRecord = (await runList(c)).find((r) => r.id === opened.id)!;
+    expect(crewRecord.quoteId).toBe('');
+    expect(JSON.stringify(crewRecord)).not.toContain('PRIVATE COST EVIDENCE');
+    expect(
+      crewRecord.template.sections
+        .flatMap((s) => s.fields)
+        .some((f) => f.type === 'cost' || f.audience === 'internal')
+    ).toBe(false);
+    const stale = await c.request.post('/api/workbooks', {
+      data: { action: 'save', id: opened.id, revision: opened.revision, patch: {} },
+    });
+    expect(stale.status()).toBe(409);
+    await btn(c, 'Submit assessment').tap();
+    await expect(
+      c.getByRole('alert').filter({ hasText: 'Describe the current site conditions' })
+    ).toBeVisible();
+    await c
+      .getByLabel('Current site conditions (required)')
+      .fill('Conditions checked at site entry');
+    await c
+      .getByLabel('Have risks or conditions changed since the survey? (required)')
+      .selectOption('Yes');
+    await c.getByLabel('Changed risks (required)').fill('Delivery traffic');
+    await c.getByLabel('Control measures (required)').fill('Station banksman');
+    await c
+      .getByLabel('Wildlife assessment result (required)')
+      .selectOption('No new concerns observed');
+    await c
+      .getByLabel('Wildlife observations and controls (required)')
+      .fill('Ground-level signs checked this morning.');
+    await c.getByLabel('Visit lead (required)').fill('Pilot lead');
+    await c.getByLabel('I have reviewed these observations for this visit.').check();
+    await btn(c, 'Submit assessment').tap();
+    await expect(btn(c, 'Issue job sheet')).toBeVisible({ timeout: 30000 });
+    await frame(c, '04-job-sheet');
+    for (let i = 1; i <= 4; i++)
+      await c
+        .getByLabel('Result for item ' + i + ' (required)')
+        .selectOption(i === 4 ? 'Further work required' : 'Completed');
+    await c.getByLabel('Visit outcome (required)').selectOption('Further work required');
+    await c.getByLabel('Actual time on site (minutes) (required)').fill('165');
+    await c
+      .getByLabel('Outstanding work or reason for return (required)')
+      .fill('Return to clear retained arisings.');
+    await c.getByLabel('Crew lead (required)').fill('Pilot lead');
+    await c.getByLabel('Sign-off status (required)').selectOption('Unavailable');
+    await btn(c, 'Issue job sheet').tap();
+    await expect(c.getByText('Read only', { exact: true })).toBeVisible({ timeout: 30000 });
+    await p.goto(entry, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await expect(btn(p, 'View job sheet and reports')).toBeVisible();
+    const details = await (await p.request.get('/api/workbooks')).json();
+    const final = details.runs.find((r: { id: string }) => r.id === opened.id);
+    expect(final).toMatchObject({
+      stage: 'complete',
+      outcome: 'Further work required',
+      visitDate: visitDay,
+      assignedTo: getTestUser('employee').userId,
+    });
+    expect(final.quoteId).toBeTruthy();
+    expect(final.visitId).toBeTruthy();
+    expect(
+      details.events.filter((e: { runId: string }) => e.runId === opened.id).length
+    ).toBeGreaterThan(0);
+    await btn(p, 'View job sheet and reports').click();
+    await p.getByRole('combobox', { name: /^Workbook/ }).selectOption(opened.id);
+    await p.getByRole('combobox', { name: /Document audience/ }).selectOption('customer');
+    const preview = p.getByRole('article', { name: 'Document preview' });
+    await expect(preview).toContainText('T1 Lime canopy reduction');
+    await expect(preview).not.toContainText('PRIVATE COST EVIDENCE');
+    const issue = p.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/workbooks/issue' && r.request().method() === 'POST',
+      { timeout: 60000 }
+    );
+    await btn(p, 'Attach to quote').click();
+    const attachment = await issue;
+    if (!attachment.ok())
+      throw new Error(
+        'Quote attachment ' + attachment.status() + ': ' + (await attachment.text()).slice(0, 250)
+      );
+    await btn(p, 'Follow-ups').click();
+    await expect(p.getByRole('heading', { name: 'Follow-ups' })).toBeVisible();
+    await frame(p, '06-follow-ups');
+    return { id: opened.id, title, quoteRef: final.quoteRef, visitDate: visitDay };
+  } finally {
+    await admin.close();
+    await crew.close();
+  }
+}

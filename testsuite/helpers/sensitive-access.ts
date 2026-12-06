@@ -2,9 +2,10 @@ import { expect, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import { resolve } from 'path';
+import { requireDevelopmentTarget } from '../../lib/utils/development-target';
 import { getTestUser } from './auth';
 
-config({ path: resolve(process.cwd(), '.env.local') });
+config({ path: resolve(process.cwd(), '.env.development.local') });
 
 type TestRole = 'admin' | 'manager' | 'employee';
 
@@ -18,11 +19,11 @@ interface EnsureSensitiveModuleAccessOptions {
 }
 
 function getServiceClient(): SupabaseClient {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = requireDevelopmentTarget(process.env).apiOrigin;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!url || !key) {
-    throw new Error('Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in .env.local');
+    throw new Error('Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in .env.development.local');
   }
 
   return createClient(url, key, {

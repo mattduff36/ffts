@@ -1,5 +1,6 @@
 'use client';
 
+import {PilotLink} from '@/components/workbooks/PilotLink';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { BellRing, CheckCircle2, ClipboardList, EyeOff, Settings, ShieldCheck } from 'lucide-react';
@@ -273,6 +274,7 @@ function ActionsContent() {
           </TabsContent>
         ) : null}
       </Tabs>
+      <PilotLink view="actions">Workbook follow-ups</PilotLink>
     </AppPageShell>
   );
 }

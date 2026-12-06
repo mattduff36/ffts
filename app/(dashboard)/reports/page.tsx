@@ -1,5 +1,6 @@
 'use client';
 
+import {PilotLink} from '@/components/workbooks/PilotLink';
 import { JobFinancePanel } from './JobFinancePanel';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -950,7 +951,8 @@ function ReportsContent() {
           </Card>
         </TabsContent>
       </Tabs>
-    </AppPageShell>
+    <PilotLink view="reports">Workbook reports</PilotLink>
+      </AppPageShell>
   );
 }
 

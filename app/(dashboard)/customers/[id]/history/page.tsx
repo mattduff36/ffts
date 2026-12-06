@@ -1,5 +1,6 @@
 'use client';
 
+import {PilotLink} from '@/components/workbooks/PilotLink';
 import { useEffect, useState, useCallback, use } from 'react';
 import { useSoftRefresh } from '@/lib/hooks/useSoftRefresh';
 import { usePermissionCheck } from '@/lib/hooks/usePermissionCheck';
@@ -358,6 +359,7 @@ export default function CustomerHistoryPage({ params }: PageProps) {
                 <div key={site.id} className="rounded-lg border border-slate-700 bg-slate-950/30 p-3">
                   <div className="mb-2 flex flex-wrap items-center gap-2">
                     <p className="font-medium text-white">{site.site_name}</p>
+                    <PilotLink site={site.id}>Site surveys</PilotLink>
                     <Badge
                       variant="outline"
                       className={site.is_active

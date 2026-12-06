@@ -1,5 +1,6 @@
 'use client';
 
+import {PilotLink} from '@/components/workbooks/PilotLink';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
@@ -566,6 +567,7 @@ export function SidebarNav({ open, onToggle }: SidebarNavProps) {
 
         {/* Navigation */}
         <div className={`scrollbar-hidden overflow-y-auto overflow-x-hidden py-4 ${isSuperAdmin ? 'h-[calc(100dvh-10rem)]' : 'h-[calc(100dvh-8.25rem)]'}`}>
+          <div className="px-3"><PilotLink/></div>
           {/* Manager Links */}
           {(isManager || isAdmin) && sidebarManagerLinks.length > 0 && (
           <div className="px-3 mb-6">

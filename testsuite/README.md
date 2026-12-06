@@ -86,3 +86,7 @@ An absent/nonlocal/non-test target fails explicitly. These checks establish loca
 Generated reports and auth state are written under ignored `testsuite/reports/` and `testsuite/.state/`.
 
 Scheduling smoke coverage includes the retirement of crew-offer controls. Meeting preview checks must preserve existing sample records and keep their test artifacts under `testsuite/reports/`.
+
+## Workbooks pilot acceptance
+
+Start the verified local development app and initialise the private pilot first. Run `npx playwright test --config testsuite/config/playwright.config.ts --project workbooks-pilot` to create a synthetic four-item survey and exercise the office and assigned employee workflows. The journey leaves its quote, visit, workbook and issued attachment available for inspection, and writes screenshots to the Playwright test output directory. Then run `npm run testsuite:api -- testsuite/api/workbooks-reminders.test.ts testsuite/api/workbooks-schedule.test.ts`. Both database checks roll back their writes. The schedule check uses a completed browser fixture and skips if none exists.

@@ -181,6 +181,8 @@ describe('rejection precedes clients, authentication and network', () => {
   it('ordinary test setup blocks legacy credential loading, real clients and network without opt-in', async () => {
     vi.stubEnv('FFTS_INTEGRATION_TESTS', undefined);
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    // Re-run setup after this spec registered its own module mocks.
+    vi.resetModules();
     await import('@/tests/setup');
     const dotenv = await import('dotenv');
     expect(() => dotenv.config({ path: '.env.local' })).toThrow(/Real integration tests require/u);

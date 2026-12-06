@@ -1,5 +1,6 @@
 'use client';
 
+import {PilotLink} from '@/components/workbooks/PilotLink';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSoftRefresh } from '@/lib/hooks/useSoftRefresh';
 import { notifySchedulingPanelLocked } from '@/lib/client/scheduling-panel-events';
@@ -1183,6 +1184,7 @@ export function QuoteDetailsModal({ open, onClose, quoteId, onQuoteChange, onEdi
               <div className="flex min-w-0 items-center justify-between">
                 <DialogTitle className="flex min-w-0 flex-wrap items-center gap-2 text-white">
                     <span className="font-mono text-sm text-brand-yellow">{quote.quote_reference}</span>
+                    <PilotLink quote={quote.id}>Workbooks</PilotLink>
                     <Badge variant="outline" className={statusConfig?.color}>
                       {statusConfig?.label}
                     </Badge>

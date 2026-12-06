@@ -87,6 +87,8 @@
     "workflow-protocol": "tsx scripts/workflow-protocol.ts",
     "review:preflight": "tsx scripts/review-preflight.ts",
     "testsuite:setup:development": "tsx scripts/setup-test-users.ts --confirm-development=FFTS_TESTSUITE",
+    "dev:workbooks:setup": "tsx scripts/development/apply-workbooks-pilot.ts",
+    "dev:workbooks:reminders": "tsx scripts/development/workbook-reminders.ts --watch",
     "dev:nas:tunnel": "node scripts/development/nas-tunnel.mjs"
   },
   "dependencies": {

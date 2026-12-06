@@ -1,0 +1,460 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import { BookOpen, ClipboardList, FileBarChart2, Workflow, Bell } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
+import { schedulingControlStyles } from '@/app/(dashboard)/scheduling/components/scheduling-control-styles';
+import { Button } from '@/components/ui/button';
+import { AppPageShell, AppPageHeader } from '@/components/layout/AppPageShell';
+import { Library, command } from './Library';
+import { LinkPanel, box, type Person } from './LinkPanel';
+import { stageNames, type PilotSettings } from '@/lib/workbooks/outputs';
+import type { WorkbookRun, SiteChoice, VisitChoice, PilotEvent } from '@/lib/workbooks/model';
+import type { WorkbookTemplate } from '@/lib/workbooks/template';
+const Outputs = dynamic(() => import('./Outputs'), {
+  loading: () => <p role="status">Opening reports…</p>,
+});
+const Fieldwork = dynamic(() => import('./Fieldwork'), {
+  loading: () => <p role="status">Opening worksheet…</p>,
+});
+interface State {
+  admin: boolean;
+  routing: { label: string; profile_id: string }[];
+  issued: { key: string; runId: string; audience: string; revision: number }[];
+  runs: WorkbookRun[];
+  sites: (SiteChoice & { email: string })[];
+  visits: VisitChoice[];
+  people: Person[];
+  events: PilotEvent[];
+  settings: PilotSettings;
+  settingsVersion: number;
+}
+export function Workspace({ manager, userId }: { manager: boolean; userId: string }) {
+  const query = useSearchParams();
+  const [tab, setTab] = useState(query.get('view') || 'work'),
+    [data, setData] = useState<State | null>(null),
+    [templates, setTemplates] = useState<WorkbookTemplate[]>([]);
+  const [selected, setSelected] = useState(query.get('run') || ''),
+    [newForm, setNewForm] = useState(false),
+    [title, setTitle] = useState(''),
+    [site, setSite] = useState(query.get('site') || ''),
+    [template, setTemplate] = useState('');
+  const [error, setError] = useState(''),
+    [busy, setBusy] = useState(false),
+    [filter, setFilter] = useState(''),
+    [reason, setReason] = useState(''),
+    [returnId, setReturnId] = useState(''),
+    [createId, setCreateId] = useState('');
+  const refresh = useCallback(async () => {
+    const d = await command('/api/workbooks');
+    setData(d);
+    if (manager) setTemplates((await command('/api/workbooks/templates')).templates);
+  }, [manager]);
+  useEffect(() => {
+    refresh().catch((e) => setError(e.message));
+  }, [refresh, tab]);
+  const run = data?.runs.find((r) => r.id === selected);
+  const contextQuote = query.get('quote'),
+    contextSite = query.get('site');
+  const visible =
+    data?.runs.filter(
+      (r) =>
+        (!contextQuote || r.quoteId === contextQuote) &&
+        (!contextSite || r.siteId === contextSite) &&
+        [r.title, r.site, r.quoteRef, r.customer]
+          .join(' ')
+          .toLowerCase()
+          .includes(filter.toLowerCase())
+    ) || [];
+  async function mutate(body: Record<string, unknown>) {
+    await command('/api/workbooks', { id: run?.id, revision: run?.revision, ...body });
+    await refresh();
+  }
+  async function act(work: () => Promise<void>) {
+    setError('');
+    setBusy(true);
+    try {
+      await work();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const nav = [
+    { id: 'work', label: 'Field work', icon: ClipboardList },
+    { id: 'actions', label: 'Follow-ups', icon: Bell },
+    { id: 'reports', label: 'Reports and rules', icon: FileBarChart2 },
+    ...(manager ? [{ id: 'designer', label: 'Designer', icon: Workflow }] : []),
+  ];
+  return (
+    <AppPageShell width="wide">
+      <AppPageHeader
+        title="Workbooks"
+        description="Site surveys, visit assessments and job sheets"
+        icon={<BookOpen className="h-5 w-5" />}
+      />
+      <nav
+        aria-label="Workbooks sections"
+        className="mb-5 grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-slate-950 p-1 sm:flex"
+      >
+        {nav.map((n) => (
+          <Button
+            key={n.id}
+            variant={tab === n.id ? 'secondary' : 'ghost'}
+            aria-pressed={tab === n.id}
+            className="min-h-11 min-w-0 whitespace-normal"
+            onClick={() => {
+              setTab(n.id);
+              setError('');
+            }}
+          >
+            <n.icon size={16} />
+            {n.label}
+          </Button>
+        ))}
+      </nav>
+      {error && (
+        <p role="alert" className="mb-4 rounded-lg border border-amber-600 p-3 text-amber-200">
+          {error} <button onClick={() => void act(refresh)}>Retry</button>
+        </p>
+      )}
+      {tab === 'designer' && manager ? (
+        <Library />
+      ) : !data ? (
+        <p role="status">Loading workbooks…</p>
+      ) : tab === 'reports' ? (
+        <Outputs
+          events={data.events}
+          runs={data.runs}
+          settings={data.settings}
+          canManage={manager}
+          onSettings={(settings) =>
+            mutate({ action: 'settings', settings, version: data.settingsVersion })
+          }
+          onAttach={async (id, audience) => {
+            const r = data.runs.find((x) => x.id === id);
+            await command('/api/workbooks/issue', { id, revision: r?.revision, audience });
+            await refresh();
+          }}
+        />
+      ) : tab === 'actions' ? (
+        <section>
+          <h2 className="mb-3 text-xl font-semibold">Follow-ups</h2>
+          {data.admin && (
+            <details className="mb-4 rounded-lg border border-slate-700 p-3">
+              <summary>Office notification recipients</summary>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {['Office', 'Plant coordinator'].map((label) => (
+                  <label key={label}>
+                    {label}
+                    <select
+                      aria-label={label}
+                      className={box}
+                      value={data.routing.find((r) => r.label === label)?.profile_id || ''}
+                      disabled={busy}
+                      onChange={(e) =>
+                        void act(() =>
+                          mutate({ action: 'route', label, profileId: e.target.value })
+                        )
+                      }
+                    >
+                      <option value="">Workbook owner</option>
+                      {data.people.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
+          {data.events.length === 0 && <p>No workbook actions are due.</p>}
+          <ul className="space-y-2">
+            {data.events.map((e) => (
+              <li
+                key={e.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-700 p-3"
+              >
+                <div>
+                  <strong>{e.title}</strong>
+                  <p className="text-sm text-slate-300">
+                    {e.recipient} · {e.due || 'On submission'} · {e.status}
+                  </p>
+                </div>
+                {e.status === 'open' && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void act(() => mutate({ action: 'resolve', id: e.id }))}
+                  >
+                    Resolve
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : run ? (
+        <div className="space-y-4">
+          <Button variant="outline" onClick={() => setSelected('')}>
+            Back to field work
+          </Button>
+          <header>
+            <p className="text-sm text-slate-300">
+              {run.customer} · {run.site}
+            </p>
+            <h2 className="text-2xl font-semibold">{run.title}</h2>
+            <p className="mt-1 text-sm">
+              {stageNames[run.stage]} · {run.template.name} v{run.template.version}
+            </p>
+          </header>
+          {manager && (
+            <LinkPanel
+              key={run.id + '-' + run.revision}
+              run={run}
+              site={data.sites.find((s) => s.id === run.siteId)}
+              people={data.people}
+              visits={data.visits}
+              userId={userId}
+              mutate={mutate}
+            />
+          )}
+          {Boolean(run.ramsDocs?.length) && (
+            <section className="rounded-lg border border-slate-700 p-3">
+              <h3>Linked RAMS</h3>
+              {run.ramsDocs?.map((d) => (
+                <a
+                  className="block py-2 text-emerald-300 underline"
+                  key={d.id}
+                  href={'/rams/' + d.id + '/read'}
+                >
+                  {d.title}
+                </a>
+              ))}
+            </section>
+          )}
+          {manager && data.issued?.some((i) => i.runId === run.id) && (
+            <details className="rounded-lg border border-slate-700 p-3">
+              <summary>Issued reports</summary>
+              {data.issued
+                .filter((i) => i.runId === run.id)
+                .map((i) => (
+                  <a
+                    className="block py-2 text-emerald-300 underline"
+                    key={i.key}
+                    href={'/api/workbooks/issued/' + i.key}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {i.audience} report · revision {i.revision}
+                  </a>
+                ))}
+            </details>
+          )}
+          <Fieldwork
+            run={run}
+            ownerId={userId}
+            readOnly={run.stage === 'complete'}
+            onSave={(patch) => mutate({ action: 'save', patch })}
+            onAdvance={(patch) => mutate({ action: 'advance', patch })}
+          />
+          {manager && run.stage === 'complete' && run.quoteId && (
+            <details className="rounded-lg border border-slate-700 p-3">
+              <summary>Prepare a revisit pack</summary>
+              <label>
+                Return visit
+                <select
+                  aria-label="Return visit"
+                  className={box}
+                  value={returnId}
+                  onChange={(e) => setReturnId(e.target.value)}
+                >
+                  <option value="">Choose a booked return visit</option>
+                  {data.visits
+                    .filter((v) => v.quote_id === run.quoteId && v.id !== run.visitId)
+                    .map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.date} · {v.reference}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <Button
+                className={schedulingControlStyles.primary}
+                disabled={busy || !returnId}
+                onClick={() =>
+                  void act(async () => {
+                    const result = await command('/api/workbooks', {
+                      id: run.id,
+                      revision: run.revision,
+                      action: 'follow-on',
+                      visitId: returnId,
+                    });
+                    await refresh();
+                    setSelected(result.id);
+                    setReturnId('');
+                  })
+                }
+              >
+                Open revisit pack
+              </Button>
+            </details>
+          )}
+          {run.stage === 'complete' && manager && (
+            <details className="rounded-lg border border-slate-700 p-3">
+              <summary>Correct issued job sheet</summary>
+              <label>
+                Reason for correction
+                <input className={box} value={reason} onChange={(e) => setReason(e.target.value)} />
+              </label>
+              <Button
+                className={schedulingControlStyles.primary}
+                disabled={!reason.trim() || busy}
+                onClick={() => void act(() => mutate({ action: 'amend', reason }))}
+              >
+                Open new revision
+              </Button>
+            </details>
+          )}
+          {run.stage === 'complete' && (
+            <Button className={schedulingControlStyles.primary} onClick={() => setTab('reports')}>
+              View job sheet and reports
+            </Button>
+          )}
+        </div>
+      ) : (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-semibold">{manager ? 'Field work' : 'My assigned work'}</h2>
+            {manager && (
+              <Button
+                className={schedulingControlStyles.primary}
+                onClick={() =>
+                  void act(async () => {
+                    if (!newForm && (contextQuote || contextSite)) {
+                      const ctx = await command('/api/workbooks/context', {
+                        site: contextSite,
+                        quote: contextQuote,
+                      });
+                      setSite(ctx.site);
+                      await refresh();
+                    }
+                    if (!newForm) setCreateId(crypto.randomUUID());
+                    setNewForm((v) => !v);
+                  })
+                }
+              >
+                {newForm ? 'Cancel' : 'Start site survey'}
+              </Button>
+            )}
+          </div>
+          {newForm && (
+            <form
+              className="grid gap-3 rounded-xl border border-slate-700 bg-slate-950 p-4 md:grid-cols-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void act(async () => {
+                  const result = await command('/api/workbooks', {
+                    action: 'create',
+                    id: createId,
+                    title,
+                    quoteId: contextQuote || undefined,
+                    siteId: site || data.sites[0]?.id,
+                    templateId: template || templates[0]?.id,
+                  });
+                  await refresh();
+                  setSelected(result.id);
+                  setNewForm(false);
+                  setTitle('');
+                });
+              }}
+            >
+              <label>
+                Survey title
+                <input
+                  required
+                  className={box}
+                  maxLength={200}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </label>
+              <label>
+                Customer site
+                <select
+                  aria-label="Customer site"
+                  className={box}
+                  required
+                  value={site || data.sites[0]?.id || ''}
+                  onChange={(e) => setSite(e.target.value)}
+                >
+                  {data.sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.customer} · {s.site_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Published template
+                <select
+                  aria-label="Published template"
+                  className={box}
+                  required
+                  value={template || templates[0]?.id || ''}
+                  onChange={(e) => setTemplate(e.target.value)}
+                >
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} · v{t.version}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="self-end">
+                <Button
+                  className={schedulingControlStyles.primary}
+                  disabled={busy || !templates.length}
+                >
+                  Open survey
+                </Button>
+              </div>
+            </form>
+          )}
+          <input
+            className={box + ' max-w-md'}
+            aria-label="Search field work"
+            placeholder="Search by job, site or quote"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+          {!visible.length && (
+            <p className="rounded-lg border border-slate-700 p-5 text-slate-300">
+              {filter ? 'No matching workbooks.' : 'No workbooks here yet.'}
+            </p>
+          )}
+          <ul className="grid gap-3 lg:grid-cols-2">
+            {visible.map((r) => (
+              <li key={r.id}>
+                <button
+                  onClick={() => setSelected(r.id)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 p-4 text-left hover:border-emerald-400 focus-visible:outline-emerald-400"
+                >
+                  <span className="block text-sm text-emerald-300">{stageNames[r.stage]}</span>
+                  <strong className="break-words text-lg">{r.title}</strong>
+                  <span className="block text-sm text-slate-300">
+                    {r.customer} · {r.site}
+                  </span>
+                  {r.quoteRef && <span className="font-mono text-xs">{r.quoteRef}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </AppPageShell>
+  );
+}

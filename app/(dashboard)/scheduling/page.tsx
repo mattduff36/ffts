@@ -1,5 +1,6 @@
 'use client';
 
+import {PilotLink} from '@/components/workbooks/PilotLink';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CalendarDays, RefreshCw } from 'lucide-react';
@@ -80,7 +81,8 @@ export default function SchedulingPage() {
             )}
           </CardContent>
         </Card>
-      </AppPageShell>
+      <PilotLink>Visit workbooks</PilotLink>
+    </AppPageShell>
     );
   }
   const accessRevoked = contextQuery.error instanceof SchedulingApiError
@@ -179,6 +181,7 @@ export default function SchedulingPage() {
           </Card>
         </>
       )}
+      <PilotLink>Visit workbooks</PilotLink>
     </AppPageShell>
   );
 }

@@ -38,6 +38,11 @@ export default defineConfig({
     navigationTimeout: 15_000,
   },
   projects: [
+    {
+      name: 'workbooks-pilot',
+      testMatch: /workbooks-pilot\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
     // --- Setup: log in once per role ---
     {
       name: 'setup',
@@ -93,6 +98,7 @@ export default defineConfig({
       name: 'admin-tests',
       dependencies: ['setup'],
       testIgnore: [
+        /workbooks-pilot\.spec\.ts/,
         /auth\.setup\.ts/,
         /auth\.spec\.ts/,
         /auth-lifecycle\.spec\.ts/,

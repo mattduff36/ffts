@@ -1,0 +1,317 @@
+'use client';
+
+import { useId } from 'react';
+import { CalendarDays, FileCheck2 } from 'lucide-react';
+import type { WorkbookRun } from '@/lib/workbooks/model';
+import { isVisible } from '@/lib/workbooks/template';
+import {
+  completionItems,
+  customerStatuses,
+  galleryValue,
+  inheritedAnswers,
+  outcomes,
+  textValue,
+  visibleAnswers,
+  type AnswerRow,
+} from '@/lib/workbooks/validation';
+import { FieldInput, PhotoGallery, control } from './FieldInputs';
+
+interface Props {
+  run: WorkbookRun;
+  disabled: boolean;
+  onChange: (update: { answers: WorkbookRun['answers']; outcome: WorkbookRun['outcome'] }) => void;
+}
+function Choice({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: unknown;
+  options: string[];
+  onChange: (s: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="space-y-2">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      <select
+        id={id}
+        className={control}
+        value={textValue(value)}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">Choose an answer</option>
+        {options.map((s) => (
+          <option key={s}>{s}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+export function SurveyEvidence({ run }: { run: WorkbookRun }) {
+  return (
+    <details className="rounded-lg border border-slate-700 bg-slate-900">
+      <summary className="cursor-pointer rounded-md px-4 py-3 text-sm font-medium focus-visible:outline focus-visible:outline-ring">
+        View survey observations
+      </summary>
+      <div className="space-y-4 border-t border-slate-700 p-4">
+        {run.template.sections.map((section) => {
+          const prior = inheritedAnswers(run, section.id);
+          const rows = (run.answers[section.id] ?? [])
+            .map((row, index) => {
+              const effective = { ...prior, ...visibleAnswers(section.fields, row, prior) };
+              const fields = section.fields.filter(
+                (f) =>
+                  f.audience !== 'internal' &&
+                  f.type !== 'signature' &&
+                  isVisible(f, effective) &&
+                  row[f.id] !== undefined &&
+                  row[f.id] !== ''
+              );
+              if (!fields.length) return null;
+              return (
+                <div className="space-y-1" key={String(row._rowId ?? index)}>
+                  {section.repeatable && <p className="text-xs font-semibold">Entry {index + 1}</p>}
+                  <dl className="space-y-2">
+                    {fields.map((f) => (
+                      <div key={f.id}>
+                        <dt className="text-xs text-slate-300">{f.label}</dt>
+                        <dd className="break-words text-sm">
+                          {f.type === 'photo' ? (
+                            <div className="flex flex-wrap gap-2">
+                              {galleryValue(row[f.id]).map((p) => (
+                                <figure key={p.id}>
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={p.src}
+                                    alt={p.caption || p.name}
+                                    className="h-20 max-w-32 rounded object-contain"
+                                  />
+                                  {p.caption && <figcaption>{p.caption}</figcaption>}
+                                </figure>
+                              ))}
+                            </div>
+                          ) : Array.isArray(row[f.id]) ? (
+                            (row[f.id] as unknown[]).map(textValue).join(', ')
+                          ) : (
+                            textValue(row[f.id])
+                          )}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              );
+            })
+            .filter(Boolean);
+          return (
+            rows.length > 0 && (
+              <section key={section.id} className="space-y-2">
+                <h3 className="font-semibold">{section.title}</h3>
+                {rows}
+              </section>
+            )
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+export function VisitWorksheet({ run, disabled, onChange }: Props) {
+  const assessment = run.stage === 'assessment';
+  const key = assessment ? '_assessment' : '_jobSheet';
+  const row = run.answers[key]?.[0] ?? {};
+  const setRow = (id: string, value: unknown) =>
+    onChange({
+      answers: { ...run.answers, [key]: [{ ...row, [id]: value }] },
+      outcome: run.outcome,
+    });
+  const single = (
+    id: string,
+    label: string,
+    type: 'text' | 'textarea' | 'number' | 'signature' = 'text',
+    required = false
+  ) => (
+    <FieldInput
+      key={id}
+      field={{ id, label, type, required }}
+      value={row[id]}
+      onChange={(v) => setRow(id, v)}
+    />
+  );
+  const items = completionItems(run);
+  const completions = run.answers._completion ?? [];
+  function updateItem(item: (typeof items)[number], changes: AnswerRow) {
+    const next = items.map((it) => {
+      const existing =
+        completions.find(
+          (r) => r.sourceRowId === it.sourceRowId && r.sourceSection === it.sourceSection
+        ) ?? {};
+      return {
+        ...it,
+        ...existing,
+        ...(it.sourceRowId === item.sourceRowId && it.sourceSection === item.sourceSection
+          ? changes
+          : {}),
+      };
+    });
+    onChange({ answers: { ...run.answers, _completion: next }, outcome: run.outcome });
+  }
+
+  return (
+    <div className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">
+          {assessment ? 'Day-of-work assessment' : 'Job sheet'}
+        </h2>
+        {run.visitDate && (
+          <p className="inline-flex items-center gap-2 text-sm text-slate-300">
+            <CalendarDays className="size-4" />
+            {new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+              new Date(run.visitDate + 'T12:00:00Z')
+            )}
+          </p>
+        )}
+      </div>
+      <SurveyEvidence run={run} />
+      <fieldset disabled={disabled} className="min-w-0 space-y-4">
+        {assessment ? (
+          <div className="space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4 sm:p-5">
+            {single('conditions', 'Current site conditions', 'textarea', true)}
+            <Choice
+              label="Have risks or conditions changed since the survey? (required)"
+              value={row.changed}
+              options={['Yes', 'No']}
+              onChange={(v) => setRow('changed', v)}
+            />
+            {row.changed === 'Yes' && (
+              <>
+                {single('risks', 'Changed risks', 'textarea', true)}
+                {single('controls', 'Control measures', 'textarea', true)}
+              </>
+            )}
+            {run.answers['site-assessment']?.[0]?.['day-wildlife'] === 'Yes' && (
+              <div className="space-y-3 rounded-md border border-slate-700 p-3">
+                <h3 className="text-sm font-semibold">Wildlife assessment requested at survey</h3>
+                <Choice
+                  label="Wildlife assessment result (required)"
+                  value={row.wildlifeResult}
+                  options={['No new concerns observed', 'Controls required', 'Refer for review']}
+                  onChange={(v) => setRow('wildlifeResult', v)}
+                />
+                {single('wildlifeNotes', 'Wildlife observations and controls', 'textarea', true)}
+              </div>
+            )}
+            {single('lead', 'Visit lead', 'text', true)}
+            <label className="flex min-h-11 items-start gap-3 rounded-md border border-slate-700 p-3 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0"
+                checked={row.acknowledged === true}
+                onChange={(e) => setRow('acknowledged', e.target.checked)}
+              />
+              I have reviewed these observations for this visit.
+            </label>
+          </div>
+        ) : (
+          <>
+            {items.length > 0 && (
+              <section className="space-y-3" aria-label="Work item results">
+                <h3 className="font-semibold">Work item results</h3>
+                {items.map((item, index) => {
+                  const result =
+                    completions.find(
+                      (r) =>
+                        r.sourceRowId === item.sourceRowId && r.sourceSection === item.sourceSection
+                    ) ?? {};
+                  return (
+                    <div
+                      key={item.sourceRowId}
+                      className="min-w-0 space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4"
+                    >
+                      <h4 className="break-words text-sm font-semibold">
+                        {index + 1}. {item.description}
+                      </h4>
+                      <Choice
+                        label={'Result for item ' + (index + 1) + ' (required)'}
+                        value={result.result}
+                        options={outcomes}
+                        onChange={(v) => updateItem(item, { result: v })}
+                      />
+                      <FieldInput
+                        field={{
+                          id: 'item-note',
+                          label: 'Work completed or outstanding',
+                          type: 'textarea',
+                        }}
+                        value={result.notes}
+                        onChange={(v) => updateItem(item, { notes: v })}
+                      />
+                      <PhotoGallery
+                        label={'After-work photos for item ' + (index + 1)}
+                        value={result.afterPhotos}
+                        onChange={(v) => updateItem(item, { afterPhotos: v })}
+                        disabled={disabled}
+                      />
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+            <div className="space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4 sm:p-5">
+              <Choice
+                label="Visit outcome (required)"
+                value={run.outcome}
+                options={outcomes}
+                onChange={(v) =>
+                  onChange({ answers: run.answers, outcome: v as WorkbookRun['outcome'] })
+                }
+              />
+              {single('actualMinutes', 'Actual time on site (minutes)', 'number', true)}
+              {single('equipment', 'Equipment used', 'textarea')}
+              {single(
+                'notes',
+                run.outcome && run.outcome !== 'Completed'
+                  ? 'Outstanding work or reason for return'
+                  : 'Completion notes',
+                'textarea',
+                Boolean(run.outcome && run.outcome !== 'Completed')
+              )}
+              <PhotoGallery
+                label="After-work photos"
+                value={row.afterPhotos}
+                onChange={(v) => setRow('afterPhotos', v)}
+                disabled={disabled}
+              />
+              {single('crewLead', 'Crew lead', 'text', true)}
+            </div>
+            <div className="space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4 sm:p-5">
+              <h3 className="flex items-center gap-2 font-semibold">
+                <FileCheck2 className="size-4" />
+                Customer sign-off
+              </h3>
+              <Choice
+                label="Sign-off status (required)"
+                value={row.customerStatus}
+                options={customerStatuses}
+                onChange={(v) => setRow('customerStatus', v)}
+              />
+              {row.customerStatus === 'Signed on site' && (
+                <>
+                  {single('customerName', 'Customer name', 'text', true)}
+                  {single('signature', 'Customer signature', 'signature', true)}
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </fieldset>
+    </div>
+  );
+}

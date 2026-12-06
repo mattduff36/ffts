@@ -1,5 +1,6 @@
 'use client';
 
+import {PilotLink} from '@/components/workbooks/PilotLink';
 import { Suspense } from 'react';
 import { CalendarCheck } from 'lucide-react';
 import { AppPageHeader, AppPageShell } from '@/components/layout/AppPageShell';
@@ -22,6 +23,7 @@ export default function MySchedulePage() {
         descriptionClassName="text-[max(1rem,16px)]"
         icon={<CalendarCheck className="h-5 w-5" />}
       />
+      <PilotLink>My assigned workbooks</PilotLink>
       <Suspense fallback={<PageLoader message="Loading your schedule..." />}>
         <SchedulingEmployeeView />
       </Suspense>

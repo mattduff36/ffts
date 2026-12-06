@@ -61,6 +61,9 @@ function pdfStream() {
 function buildQuoteBundle(): QuoteBundle {
   const quote: QuoteBundle['quote'] & { customer_site: { site_name: string } } = {
     id: 'quote-1',
+    started_at: null,
+    completed_at: null,
+    no_charge_reason: null,
     quote_reference: 'Q-001',
     base_quote_reference: 'Q-001',
     customer_id: 'customer-1',

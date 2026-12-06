@@ -8,6 +8,8 @@
 
 ## Application context
 
+For every user-facing interface change, read `DESIGN.md` and use the owning module's components. Include the relevant visual and interaction checks from that guide in feature acceptance.
+
 | Task | Selective context |
 | --- | --- |
 | Tiny UI fix / ordinary bug | Affected source, adjacent tests and the matching scoped rule; README.md for commands only. |

@@ -112,6 +112,8 @@ const [itemToDelete, setItemToDelete] = useState<Item | null>(null);
 ```
 
 ### Modal Primary CTA Contrast
+For Scheduling, use the shared primary and outline control styles documented in the [FFTS interface guide](../DESIGN.md). The example below illustrates explicit modal contrast for other surfaces. Match the owning module when choosing colours.
+
 Primary action buttons inside dark `Dialog` / `AlertDialog` surfaces must use explicit foreground and background classes. Do not rely on the default `Button` theme tokens in modals, because page-level themes can make the CTA dark-on-dark.
 
 ```tsx

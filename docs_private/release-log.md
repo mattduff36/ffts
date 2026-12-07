@@ -2,6 +2,23 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.2.1
+
+**GIT COMMIT MESSAGE**
+`fix(layout): update navigation`
+
+**PUSHED AT**
+2026-12-07T01:35:33.576Z
+
+**WHAT CHANGED**
+Update navigation.
+
+**VERSION HISTORY DETAILS**
+- Updated navigation across 1 changed file.
+
+**COMMITS IN THIS RELEASE**
+- `fix(layout): update navigation`
+
 ## 1226.2.0
 
 **GIT COMMIT MESSAGE**

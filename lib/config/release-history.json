@@ -1,5 +1,22 @@
 [
   {
+    "version": "1226.2.0",
+    "updateKind": "major",
+    "title": "App screens update",
+    "description": "Updated app screens.",
+    "summary": "Updated app screens.",
+    "details": [
+      "Updated app screens, with changes to interface components."
+    ],
+    "areas": [
+      "App screens"
+    ],
+    "areaKeys": [
+      "app-screens"
+    ],
+    "pushedAt": "2026-12-07T01:20:47.271Z"
+  },
+  {
     "version": "1226.1.0",
     "updateKind": "major",
     "title": "Navigation update",

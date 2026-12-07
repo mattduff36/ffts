@@ -103,7 +103,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
             key={n.id}
             variant={tab === n.id ? 'default' : 'ghost'}
             aria-pressed={tab === n.id}
-            className="min-h-11 min-w-0 whitespace-normal"
+            className="workbooks-section-button min-h-11 min-w-0 whitespace-normal"
             onClick={() => {
               setTab(n.id);
               setError('');

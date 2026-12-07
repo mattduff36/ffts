@@ -550,6 +550,7 @@ html[data-display-board-text-size="5"] {
   .border-scheduling { border-color: hsl(var(--scheduling-primary)); }
   
   /* Tab styling */
+  .workbooks-section-button[aria-pressed="true"],
   [role="tab"][data-state="active"] {
     background-color: hsl(var(--primary)) !important;
     border-bottom: 2px solid hsl(var(--primary)) !important;

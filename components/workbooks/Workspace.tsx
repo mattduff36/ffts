@@ -101,7 +101,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
         {nav.map((n) => (
           <Button
             key={n.id}
-            variant={tab === n.id ? 'secondary' : 'ghost'}
+            variant={tab === n.id ? 'default' : 'ghost'}
             aria-pressed={tab === n.id}
             className="min-h-11 min-w-0 whitespace-normal"
             onClick={() => {

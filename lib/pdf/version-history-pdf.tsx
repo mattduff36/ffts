@@ -1,4 +1,5 @@
 import React from 'react';
+import { templateConfig } from '@/lib/config/template-config';
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
 import {
   formatReleaseHistoryMonthLabel,
@@ -144,10 +145,10 @@ export function VersionHistoryPDF({ entries, generatedAt }: VersionHistoryPDFPro
   const monthGroups = groupEntriesByMonth(entries);
 
   return (
-    <Document title="SquireApp Version History">
+    <Document title={templateConfig.branding.shortAppName + ' Version History'}>
       <Page size="A4" style={styles.page}>
         <View style={styles.header}>
-          <Text style={styles.title}>SquireApp Version History</Text>
+          <Text style={styles.title}>{templateConfig.branding.shortAppName} Version History</Text>
           <Text style={styles.subtitle}>
             A plain-English record of app updates, generated on {formatPushedAt(generatedAt)}.
           </Text>

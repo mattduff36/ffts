@@ -1,3 +1,4 @@
+import { dailyGroups } from '@/lib/workbooks/daily';
 import type { WorkbookRun } from './model';
 import { incompleteJob, isJobResult, readyToInvoice } from './job-results';
 import { isVisible, activeAnswers, type Field } from './template';
@@ -280,6 +281,31 @@ export function prepareWorkbookPatch(
         errors.push('Record the visit lead and acknowledge the assessment.');
       if (!row.signature) errors.push('Capture the visit lead signature.');
     }
+    const daily = input._assessment?.[0] ?? {};
+    for (const { fields } of dailyGroups(daily)) {
+      for (const field of fields) {
+        const value = daily[field.id];
+        if (value === undefined || value === '') {
+          if (advance) errors.push('Complete: ' + field.label);
+          continue;
+        }
+        if (
+          !validField(field, value) ||
+          (typeof value === 'number' && (value < 0 || (field.id === 'weight' && value === 0))) ||
+          (field.id === 'operators' && (!Number.isInteger(value) || Number(value) > 50))
+        ) {
+          errors.push(
+            field.id === 'operators'
+              ? 'Enter a whole number of operators from 0 to 50.'
+              : 'Invalid entry: ' + field.label
+          );
+          continue;
+        }
+        row[field.id] = value;
+        if (advance && !present(value)) errors.push('Complete: ' + field.label);
+        if (advance && value === field.stop) errors.push('Unresolved check: ' + field.label);
+      }
+    }
     answers._assessment = [row];
   } else if (run.stage === 'job-sheet') {
     const row = checkRow(
@@ -297,7 +323,11 @@ export function prepareWorkbookPatch(
       errors
     );
     const outcome = patch.outcome ?? run.outcome;
-    if (outcome && !isJobResult(outcome) && !(outcome === run.outcome && outcomes.includes(outcome)))
+    if (
+      outcome &&
+      !isJobResult(outcome) &&
+      !(outcome === run.outcome && outcomes.includes(outcome))
+    )
       errors.push('Choose a listed job result.');
     const incomplete = outcome === incompleteJob;
     const ready = outcome === readyToInvoice || outcome === 'Completed';
@@ -309,8 +339,7 @@ export function prepareWorkbookPatch(
       delete row.customerName;
     }
     if (advance) {
-      if (!outcome || !present(row.crewLead))
-        errors.push('Enter the job result and crew lead.');
+      if (!outcome || !present(row.crewLead)) errors.push('Enter the job result and crew lead.');
       if (!incomplete && (row.actualMinutes === undefined || !row.customerStatus))
         errors.push('Enter the actual time and customer sign-off status.');
       if (row.customerStatus === 'Signed on site' && (!row.signature || !present(row.customerName)))

@@ -1,9 +1,42 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkbookRun } from '@/lib/workbooks/model';
+import { dailyDefaults } from '@/lib/workbooks/daily';
+import { createSheet, defaultSettings } from '@/lib/workbooks/outputs';
 import { joeTemplate } from '@/lib/workbooks/template';
 import { prepareWorkbookPatch } from '@/lib/workbooks/validation';
 import { incompleteJob, readyToInvoice } from '@/lib/workbooks/job-results';
 
+const signed = 'data:image/png;base64,iVBORw0KGgo=';
+const daily = {
+  dailyAccess: 'Gate',
+  dailyHospital: 'Hospital',
+  dailyWelfare: 'Cabin',
+  confirmedSite: 'Acknowledged',
+  firstAid: 'Leader',
+  meetSite: 'Yes',
+  signal: 'Yes',
+  heightToday: 'No',
+  riskDocs: 'Site',
+  coshh: 'None',
+  addRisk1: 'No',
+  safeToday: 'Yes',
+  rigging: 'No',
+  terrain: 'No',
+  water: 'No',
+  checkPPE: 'Yes',
+  checkChainsaw: 'Not in use',
+  checkClimbingequipment: 'Not in use',
+  checkMEWP: 'Not in use',
+  checkChipper: 'Not in use',
+  checkHedgetrimmer: 'Not in use',
+  checkLadders: 'Not in use',
+  operators: 0,
+  conditions: 'Dry',
+  changed: 'No',
+  lead: 'Lead',
+  signature: signed,
+  acknowledged: true,
+};
 function run(stage: WorkbookRun['stage'], answers: WorkbookRun['answers']): WorkbookRun {
   return {
     id: 'demo',
@@ -60,6 +93,59 @@ describe('Workbooks field answers', () => {
     expect(changed.patch.answers?.risks[0]).toEqual({ _rowId: 'r1' });
     expect(changed.patch.answers?.['site-assessment'][0]['mewp-unsuitable']).toBeUndefined();
   });
+  it('starts each visit from survey details without inheriting confirmations or signatures', () => {
+    const site = {
+      'vehicle-access': 'No',
+      'access-alternative': 'Gate',
+      'nearest-ae': 'Hospital',
+      welfare: 'Cabin',
+    };
+    const day = dailyDefaults(site);
+    expect(day.dailyHospital).toBe('Hospital');
+    day.dailyAccess = 'Other gate';
+    expect(dailyDefaults(site)).toEqual({
+      dailyAccess: 'Gate',
+      dailyHospital: 'Hospital',
+      dailyWelfare: 'Cabin',
+    });
+    expect(dailyDefaults().dailyHospital).toBeUndefined();
+  });
+  it('validates visible branches, accepts unresolved drafts and protects crew signatures', () => {
+    const sheet = run('assessment', {});
+    const save = (extra: Record<string, unknown>, advance = true) =>
+      prepareWorkbookPatch(sheet, { answers: { _assessment: [{ ...daily, ...extra }] } }, advance);
+    for (const extra of [
+      { safeToday: 'No' },
+      { checkPPE: 'No' },
+      { rigging: 'Yes' },
+      { water: 'Yes' },
+      { terrain: 'Yes', avoid: 'No', pedestrian: 'No', ropeAccess: 'No' },
+      { addRisk1: 'Yes' },
+      { operators: 1 },
+    ]) {
+      expect(save(extra).errors.length).toBeGreaterThan(0);
+      expect(save(extra, false).errors).toEqual([]);
+    }
+    expect(save({ operators: 1, operatorSign1: 'url' }, false).errors).toContain(
+      'Invalid entry: Operator 1 signature'
+    );
+    const saved = save({
+      waterPlan: 'hidden',
+      operators: 1,
+      operatorName1: 'Test operator',
+      operatorAck1: 'Acknowledged',
+      operatorSign1: signed,
+    });
+    expect(saved.errors).toEqual([]);
+    expect(saved.patch.answers?._assessment[0]).not.toHaveProperty('waterPlan');
+    const record = { ...sheet, ...saved.patch };
+    expect(JSON.stringify(createSheet(record, defaultSettings, 'crew'))).toContain(
+      'Operator 1 signature'
+    );
+    expect(JSON.stringify(createSheet(record, defaultSettings, 'customer'))).not.toContain(
+      'Test operator'
+    );
+  });
   it('enforces survey-requested wildlife observations and isolates the assessment write', () => {
     const sheet = run('assessment', { 'site-assessment': [{ 'day-wildlife': 'Yes' }] });
     const section = { conditions: 'Dry', changed: 'No', lead: 'Test lead', acknowledged: true };
@@ -78,6 +164,7 @@ describe('Workbooks field answers', () => {
           answers: {
             _assessment: [
               {
+                ...daily,
                 ...section,
                 signature: 'data:image/png;base64,iVBORw0KGgo=',
                 wildlifeResult: 'Controls required',
@@ -116,9 +203,15 @@ describe('Workbooks field answers', () => {
       answers: { _jobSheet: [{ crewLead: 'Lead', notes: 'Access unavailable' }] },
     };
     expect(prepareWorkbookPatch(sheet, patch, true).errors).toEqual([]);
-    expect(prepareWorkbookPatch(sheet, {
-      ...patch,
-      answers: { _jobSheet: [{ crewLead: 'Lead' }] },
-    }, true).errors).toContain('Record the reason or describe what work is outstanding.');
+    expect(
+      prepareWorkbookPatch(
+        sheet,
+        {
+          ...patch,
+          answers: { _jobSheet: [{ crewLead: 'Lead' }] },
+        },
+        true
+      ).errors
+    ).toContain('Record the reason or describe what work is outstanding.');
   });
 });

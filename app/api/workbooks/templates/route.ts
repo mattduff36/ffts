@@ -14,8 +14,17 @@ export async function GET() {
     const actor = await pilotActor();
     managerOnly(actor);
     const templates = await withFinanceDb(async (db) => {
+      // Only advance the built-in starter. Preserve retired, edited and in-progress versions.
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [joeTemplate.id]);
       await db.query(
-        'INSERT INTO workbooks_pilot.templates(id,version,body) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',
+        `INSERT INTO workbooks_pilot.templates(id,version,body)
+         SELECT $1,$2,$3
+         WHERE NOT EXISTS (
+           SELECT 1 FROM workbooks_pilot.templates
+           WHERE id=$1 AND (retired OR actor IS NOT NULL OR version >= $2)
+         ) AND NOT EXISTS (
+           SELECT 1 FROM workbooks_pilot.drafts WHERE template_id=$1
+         ) ON CONFLICT DO NOTHING`,
         [joeTemplate.id, joeTemplate.version, joeTemplate]
       );
       return (

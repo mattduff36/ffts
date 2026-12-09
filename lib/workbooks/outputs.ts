@@ -1,3 +1,4 @@
+import { dailyGroups, leadDeclaration } from '@/lib/workbooks/daily';
 import { z } from 'zod';
 import type { PilotEvent, WorkbookRun } from './model';
 import { activeAnswers } from './template';
@@ -406,6 +407,15 @@ export function createSheet(run: WorkbookRun, settings: PilotSettings, audience:
       ['Wildlife observations', 'wildlifeNotes'],
       ['Acknowledged', 'acknowledged'],
     ].flatMap(([label, key]) => textAnswer(label, assessment[key]));
+    for (const { fields } of dailyGroups(assessment)) {
+      for (const field of fields) {
+        if (field.type === 'signature') {
+          if (layout.signatures) answers.push(...photoAnswer(field.label, assessment[field.id]));
+        } else answers.push(...textAnswer(field.label, assessment[field.id]));
+      }
+    }
+    if (assessment.confirmedSite && assessment.acknowledged)
+      answers.push(...textAnswer('Lead declaration', leadDeclaration));
     if (layout.signatures)
       answers.push(...photoAnswer('Visit lead signature', assessment.signature));
     if (answers.length) sheet.sections.push({ title: 'Visit assessment', answers });

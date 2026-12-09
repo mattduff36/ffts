@@ -1,9 +1,15 @@
 'use client';
 
+import { dailyGroups, leadDeclaration } from '@/lib/workbooks/daily';
 import { useId } from 'react';
 import { CalendarDays, FileCheck2 } from 'lucide-react';
 import type { WorkbookRun } from '@/lib/workbooks/model';
-import { incompleteJob, isJobResult, jobResults, readyToInvoice } from '@/lib/workbooks/job-results';
+import {
+  incompleteJob,
+  isJobResult,
+  jobResults,
+  readyToInvoice,
+} from '@/lib/workbooks/job-results';
 import { isVisible } from '@/lib/workbooks/template';
 import {
   completionItems,
@@ -132,11 +138,27 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
   const assessment = run.stage === 'assessment';
   const key = assessment ? '_assessment' : '_jobSheet';
   const row = run.answers[key]?.[0] ?? {};
-  const setRow = (id: string, value: unknown) =>
-    onChange({
-      answers: { ...run.answers, [key]: [{ ...row, [id]: value }] },
-      outcome: run.outcome,
-    });
+  const setRow = (id: string, value: unknown) => {
+    const next = { ...row, [id]: value };
+    if (assessment) {
+      if (['dailyAccess', 'dailyHospital', 'dailyWelfare'].includes(id)) delete next.confirmedSite;
+      const operator = /^operator(Name|Ack)(\d+)$/.exec(id);
+      if (operator) {
+        delete next.signature;
+        delete next.acknowledged;
+        delete next['operatorSign' + operator[2]];
+        if (operator[1] === 'Name') delete next['operatorAck' + operator[2]];
+      } else if (id !== 'signature' && !id.startsWith('operatorSign')) {
+        delete next.signature;
+        if (id !== 'acknowledged') delete next.acknowledged;
+        if (!['lead', 'acknowledged'].includes(id)) {
+          for (const key of Object.keys(next))
+            if (/^operator(Ack|Sign)/.test(key)) delete next[key];
+        }
+      }
+    }
+    onChange({ answers: { ...run.answers, [key]: [next] }, outcome: run.outcome });
+  };
   const single = (
     id: string,
     label: string,
@@ -213,6 +235,24 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
                 {single('wildlifeNotes', 'Wildlife observations and controls', 'textarea', true)}
               </div>
             )}
+            {dailyGroups(row).map(({ title, fields }) => (
+              <fieldset key={title} className="min-w-0 space-y-4 border-t border-slate-700 pt-4">
+                <legend className="pr-3 font-semibold">{title}</legend>
+                {fields.map((field) => (
+                  <FieldInput
+                    key={field.id}
+                    field={field}
+                    value={row[field.id]}
+                    onChange={(v) => setRow(field.id, v)}
+                  />
+                ))}
+                {fields.some((f) => f.stop && row[f.id] === f.stop) && (
+                  <p role="alert" className="text-sm text-amber-300">
+                    This check prevents submission. You can save the assessment as a draft.
+                  </p>
+                )}
+              </fieldset>
+            ))}
             {single('lead', 'Visit lead', 'text', true)}
             <label className="flex min-h-11 items-start gap-3 rounded-md border border-slate-700 p-3 text-sm">
               <input
@@ -221,7 +261,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
                 checked={row.acknowledged === true}
                 onChange={(e) => setRow('acknowledged', e.target.checked)}
               />
-              I have reviewed these observations for this visit.
+              {leadDeclaration}
             </label>
             {single('signature', 'Visit lead signature', 'signature', true)}
           </div>
@@ -245,7 +285,11 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
                         {index + 1}. {item.description}
                       </h4>
                       <Choice
-                        label={'Result for item ' + (index + 1) + (run.outcome === incompleteJob ? '' : ' (required)')}
+                        label={
+                          'Result for item ' +
+                          (index + 1) +
+                          (run.outcome === incompleteJob ? '' : ' (required)')
+                        }
                         value={result.result}
                         options={outcomes}
                         onChange={(v) => updateItem(item, { result: v })}
@@ -274,15 +318,22 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
               <Choice
                 label="Job result (required)"
                 value={run.outcome}
-                options={run.outcome && !isJobResult(run.outcome)
-                  ? [run.outcome, ...jobResults]
-                  : jobResults}
+                options={
+                  run.outcome && !isJobResult(run.outcome)
+                    ? [run.outcome, ...jobResults]
+                    : jobResults
+                }
                 disabled={!canSetJobResult}
                 onChange={(v) =>
                   onChange({ answers: run.answers, outcome: v as WorkbookRun['outcome'] })
                 }
               />
-              {single('actualMinutes', 'Actual time on site (minutes)', 'number', run.outcome !== incompleteJob)}
+              {single(
+                'actualMinutes',
+                'Actual time on site (minutes)',
+                'number',
+                run.outcome !== incompleteJob
+              )}
               {single('equipment', 'Equipment used', 'textarea')}
               {single(
                 'notes',
@@ -290,7 +341,9 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
                   ? 'Reason or outstanding work'
                   : 'Completion notes',
                 'textarea',
-                Boolean(run.outcome && run.outcome !== readyToInvoice && run.outcome !== 'Completed')
+                Boolean(
+                  run.outcome && run.outcome !== readyToInvoice && run.outcome !== 'Completed'
+                )
               )}
               <PhotoGallery
                 label="After-work photos"
@@ -306,7 +359,9 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
                 Customer sign-off
               </h3>
               <Choice
-                label={run.outcome === incompleteJob ? 'Sign-off status' : 'Sign-off status (required)'}
+                label={
+                  run.outcome === incompleteJob ? 'Sign-off status' : 'Sign-off status (required)'
+                }
                 value={row.customerStatus}
                 options={customerStatuses}
                 onChange={(v) => setRow('customerStatus', v)}

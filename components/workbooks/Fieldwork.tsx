@@ -1,5 +1,6 @@
 'use client';
 
+import { dailyDefaults } from '@/lib/workbooks/daily';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -30,6 +31,8 @@ interface Props {
 }
 function blankRows(run: WorkbookRun) {
   const answers = { ...run.answers };
+  if (run.stage === 'assessment' && !answers._assessment?.length)
+    answers._assessment = [dailyDefaults(answers['site-assessment']?.[0])];
   if (run.stage === 'survey')
     for (const section of run.template.sections) {
       if (!answers[section.id]) answers[section.id] = [{ _rowId: crypto.randomUUID() }];

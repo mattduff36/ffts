@@ -181,7 +181,7 @@ const select = (id: string, label: string, options: string[]) =>
 export const joeTemplate: WorkbookTemplate = {
   id: 'arboricultural-survey',
   name: 'Arboricultural site survey',
-  version: 1,
+  version: 2,
   sections: [
     {
       id: 'work-items',
@@ -199,6 +199,7 @@ export const joeTemplate: WorkbookTemplate = {
       id: 'site-assessment',
       title: 'Site and access assessment',
       fields: [
+        field('nearest-ae', 'Nearest A&E', 'text'),
         field('welfare', 'Nearest welfare arrangements', 'text', required),
         field('vehicle-access', 'Can vehicles directly access every work item?', 'yesno', required),
         field(

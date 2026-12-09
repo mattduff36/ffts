@@ -101,7 +101,10 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
         title: string;
         quoteId: string;
         visitId: string;
-        template: { sections: { fields: { type: string; audience?: string }[] }[] };
+        template: {
+          version: number;
+          sections: { fields: { type: string; audience?: string }[] }[];
+        };
         stage: string;
         outcome: string;
       }[];
@@ -167,6 +170,15 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     await btn(p, 'Next worksheet').click();
     const select = (l: string, v: string) =>
       p.getByLabel(l + ' (required)', { exact: true }).selectOption(v);
+    await expect(p.getByLabel('Nearest welfare arrangements (required)')).toBeVisible();
+    const hospital = p.getByLabel('Nearest A&E', { exact: true });
+    const hasHospital = (await hospital.count()) > 0;
+    if (
+      opened.template.version === 2 &&
+      opened.template.sections.some((s) => s.fields.some((f) => 'id' in f && f.id === 'nearest-ae'))
+    )
+      expect(hasHospital).toBe(true);
+    if (hasHospital) await hospital.fill('Synthetic hospital');
     await p.getByLabel('Nearest welfare arrangements (required)').fill('Synthetic welfare cabin');
     await select('Can vehicles directly access every work item?', 'No');
     await p.getByLabel('Nearest suitable vehicle access').fill('Pedestrian gate');
@@ -272,18 +284,68 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     await c
       .getByLabel('Wildlife observations and controls (required)')
       .fill('Ground-level signs checked this morning.');
-    await c.getByLabel('Visit lead (required)').fill('Pilot lead');
-    await c.getByLabel('I have reviewed these observations for this visit.').check();
-    const signatureField = c.getByRole('group', { name: 'Visit lead signature (required)' });
-    await signatureField.getByRole('button', { name: 'Capture signature' }).tap();
-    const canvas = signatureField.locator('canvas');
-    await canvas.scrollIntoViewIfNeeded();
-    const bounds = (await canvas.boundingBox())!;
-    await c.mouse.move(bounds.x + 20, bounds.y + 30);
-    await c.mouse.down();
-    await c.mouse.move(bounds.x + 95, bounds.y + 60, { steps: 5 });
-    await c.mouse.up();
-    await signatureField.getByRole('button', { name: 'Save Signature' }).tap();
+    const daily = (name: string) => c.getByLabel(name + ' (required)', { exact: true });
+    await expect(daily('Vehicle access today')).toHaveValue('Pedestrian gate');
+    await expect(daily('Nearest A&E today')).toHaveValue(hasHospital ? 'Synthetic hospital' : '');
+    if (!hasHospital) await daily('Nearest A&E today').fill('Synthetic hospital');
+    await expect(daily('Welfare arrangements today')).toHaveValue('Synthetic welfare cabin');
+    await daily('Vehicle access today').fill('North gate today');
+    await c.getByLabel(/I have checked access/).check();
+    await daily('First aiders on site').fill('Pilot lead');
+    await daily('Will emergency vehicles meet you at the work site?').selectOption('Yes');
+    await daily('Is there a phone signal on site?').selectOption('Yes');
+    await daily('Working at height today?').selectOption('No');
+    await daily('Applicable generic risk assessments').fill('Site access');
+    await daily('Applicable COSHH assessments or none').fill('None');
+    await daily('Any additional hazards today?').selectOption('No');
+    await daily('Is it safe to proceed?').selectOption('Yes');
+    await daily('Rigging today?').selectOption('Yes');
+    await expect(daily('Estimated weight (kg)')).toBeVisible();
+    await daily('Rigging today?').selectOption('No');
+    await expect(daily('Estimated weight (kg)')).toHaveCount(0);
+    await daily('Dangerous or uneven terrain?').selectOption('No');
+    await daily('Working near water?').selectOption('Yes');
+    await daily('Designated water rescuer').fill('Pilot operator');
+    await daily('Water rescue plan').fill('Synthetic site rescue plan');
+    for (const item of [
+      'PPE',
+      'Chainsaw',
+      'Climbing equipment',
+      'MEWP',
+      'Chipper',
+      'Hedge trimmer',
+      'Ladders',
+    ])
+      await daily(item + ' – checked and fit for use?').selectOption(
+        item === 'PPE' ? 'Yes' : 'Not in use'
+      );
+    await daily('Number of operators besides the visit lead').fill('1');
+    await daily('Operator 1 name').fill('Pilot operator');
+    await c.getByLabel(/I understand today/).check();
+    for (const [mode, width, height] of [
+      ['desktop', 1440, 940],
+      ['phone', 390, 844],
+    ] as const) {
+      await c.setViewportSize({ width, height });
+      const group = c.getByRole('group', { name: 'Terrain and water', exact: true });
+      await expect(group).toBeVisible();
+      await group.screenshot({ path: join(outputDir, '03-terrain-' + mode + '.png') });
+      expect(await group.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    await daily('Visit lead').fill('Pilot lead');
+    await c.getByLabel(/I have reviewed today/).check();
+    for (const signer of ['Operator 1', 'Visit lead']) {
+      const signatureField = c.getByRole('group', { name: signer + ' signature (required)' });
+      await signatureField.getByRole('button', { name: 'Capture signature' }).tap();
+      const canvas = signatureField.locator('canvas');
+      await canvas.scrollIntoViewIfNeeded();
+      const bounds = (await canvas.boundingBox())!;
+      await c.mouse.move(bounds.x + 20, bounds.y + 30);
+      await c.mouse.down();
+      await c.mouse.move(bounds.x + 95, bounds.y + 60, { steps: 5 });
+      await c.mouse.up();
+      await signatureField.getByRole('button', { name: 'Save Signature' }).tap();
+    }
     await btn(c, 'Submit assessment').tap();
     await expect(btn(c, 'Issue job sheet')).toBeVisible({ timeout: 30000 });
     await frame(c, '04-job-sheet');
@@ -316,12 +378,18 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     expect(
       details.events.filter((e: { runId: string }) => e.runId === opened.id).length
     ).toBeGreaterThan(0);
-    expect(details.events.filter((e: { runId: string; key: string }) =>
-      e.runId === opened.id && /:(revisit|report):/.test(e.key)
-    )).toEqual([]);
+    expect(
+      details.events.filter(
+        (e: { runId: string; key: string }) =>
+          e.runId === opened.id && /:(revisit|report):/.test(e.key)
+      )
+    ).toEqual([]);
     const override = {
-      action: 'job-result-override', id: opened.id, revision: final.revision,
-      result: 'Job complete - ready to invoice', reason: 'Office reviewed the daily result',
+      action: 'job-result-override',
+      id: opened.id,
+      revision: final.revision,
+      result: 'Job complete - ready to invoice',
+      reason: 'Office reviewed the daily result',
     };
     expect((await c.request.post('/api/workbooks', { data: override })).status()).toBe(403);
     await p.getByText('Admin job result and reminder', { exact: true }).click();
@@ -339,14 +407,23 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
       invoice_requests: [],
     });
     const reminder = {
-      action: 'job-result-reminder', id: opened.id, revision: final.revision + 1, days: 3,
+      action: 'job-result-reminder',
+      id: opened.id,
+      revision: final.revision + 1,
+      days: 3,
     };
     expect((await c.request.post('/api/workbooks', { data: reminder })).status()).toBe(403);
     expect((await p.request.post('/api/workbooks', { data: reminder })).status()).toBe(200);
     const withReminder = await (await p.request.get('/api/workbooks')).json();
-    expect(withReminder.events).toEqual(expect.arrayContaining([
-      expect.objectContaining({ runId: opened.id, title: 'Review job result', recipient: 'Administrator' }),
-    ]));
+    expect(withReminder.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          runId: opened.id,
+          title: 'Review job result',
+          recipient: 'Administrator',
+        }),
+      ])
+    );
     await p.reload({ waitUntil: 'domcontentloaded' });
     await btn(p, 'View job sheet and reports').click();
     await p.getByRole('combobox', { name: /^Workbook/ }).selectOption(opened.id);

@@ -3,7 +3,7 @@ import { workbooksAvailable } from '@/lib/workbooks/availability';
 
 describe('hosted Workbooks availability', () => {
   it('enables the deployed production application', () => {
-    expect(workbooksAvailable({ VERCEL: '1', VERCEL_ENV: 'production' })).toBe(true);
+    expect(workbooksAvailable({ NODE_ENV: 'production', VERCEL: '1', VERCEL_ENV: 'production' })).toBe(true);
   });
   it('keeps previews, incomplete local environments and mixed hosted/development configurations closed', () => {
     for (const env of [
@@ -11,7 +11,7 @@ describe('hosted Workbooks availability', () => {
       { VERCEL: '1', VERCEL_ENV: 'preview' },
       { VERCEL: '1', VERCEL_ENV: 'production', FFTS_DATA_ENVIRONMENT: 'development' },
     ]) {
-      expect(workbooksAvailable(env)).toBe(false);
+      expect(workbooksAvailable({ NODE_ENV: 'test', ...env })).toBe(false);
     }
   });
 });

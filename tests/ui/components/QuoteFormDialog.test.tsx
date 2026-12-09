@@ -96,6 +96,30 @@ describe('QuoteFormDialog', () => {
     expect(screen.getByRole('combobox', { name: 'Saved site' })).toHaveTextContent('Woodland');
   });
 
+  it('keeps saved contact snapshots across master refreshes until a different site is explicitly selected', () => {
+    mockUseAuth.mockReturnValue({ profile: { id: 'manager-1' } });
+    const sites = [
+      { id: 'north', customer_id: 'customer-1', site_name: 'North', is_active: true, primary_contact_name: 'Alex North', primary_contact_email: 'north@ffts.test' },
+      { id: 'south', customer_id: 'customer-1', site_name: 'South', is_active: true, primary_contact_name: 'Sam South', primary_contact_email: 'south@ffts.test' },
+    ];
+    const quote = { id: 'saved-manual', customer_id: 'customer-1', customer_site_id: 'north',
+      attention_name: 'Morgan Manual', attention_email: 'manual@ffts.test', salutation: 'Dear Morgan,',
+      site_address: 'Saved entrance', validity_days: 30, line_items: [] } as unknown as Quote;
+    const customers = [{ ...baseProps.customers[0], sites }] as never;
+    const { rerender } = render(<QuoteFormDialog {...baseProps} customers={customers} quote={quote} />);
+    rerender(<QuoteFormDialog {...baseProps} customers={[{ ...baseProps.customers[0],
+      sites: sites.map(site => ({ ...site, primary_contact_name: site.primary_contact_name + ' Updated' })) }] as never} quote={quote} />);
+    expect(screen.getByLabelText('For the attention of')).toHaveValue('Morgan Manual');
+    expect(screen.getByRole('button', { name: 'manual@ffts.test' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Site address')).toHaveValue('Saved entrance');
+    // Existing boundary: persisted fields have no manual/default provenance.
+    // Explicitly choosing another site in a reopened form applies that site's defaults.
+    const select = Array.from(document.querySelectorAll('select')).find(el => Array.from(el.options).some(option => option.value === 'south'))!;
+    fireEvent.change(select, { target: { value: 'south' } });
+    expect(screen.getByLabelText('For the attention of')).toHaveValue('Sam South Updated');
+    expect(screen.getByRole('button', { name: 'south@ffts.test' })).toBeInTheDocument();
+  });
+
   it('preserves in-progress form values when auth state refreshes while open', () => {
     mockUseAuth.mockReturnValue({
       profile: {

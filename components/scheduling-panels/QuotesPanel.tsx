@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { QuoteQuickActionsMenu } from '@/app/(dashboard)/quotes/components/QuoteQuickActionsMenu';
 import { QuoteMarkAsAcceptedDialog } from '@/app/(dashboard)/quotes/components/QuoteMarkAsAcceptedDialog';
 import { ACTIVE_QUOTE_STATUS_ORDER, getQuoteStatusConfig, type Quote, type QuoteFormData, type QuoteFormSubmitIntent, type QuoteManagerOption } from '@/app/(dashboard)/quotes/types';
-import { buildQuoteCreatePayload, markQuoteAsSent, runQuoteWorkflowAction, uploadClientQuoteAttachments } from '@/app/(dashboard)/quotes/quote-creation-client';
+import { buildQuoteCreatePayload, buildQuoteUpdatePayload, markQuoteAsSent, runQuoteWorkflowAction, uploadClientQuoteAttachments } from '@/app/(dashboard)/quotes/quote-creation-client';
 import type { QuoteQuickWorkflowAction } from '@/app/(dashboard)/quotes/quote-quick-actions';
 import type { Customer, CustomerFormData } from '@/app/(dashboard)/customers/types';
 import { acknowledgeSuccess } from '@/lib/client/action-feedback';
@@ -126,7 +126,7 @@ function QuoteEditor({ quote: initialQuote, customerId, onClose, onSaved }: {
 
   async function save(data: QuoteFormData, _isEdit: boolean, intent: QuoteFormSubmitIntent = 'save') {
     const payload = await panelRequest<{ quote: Quote }>(quote ? `/api/quotes/${quote.id}` : '/api/quotes', {
-      method: quote ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildQuoteCreatePayload(data)),
+      method: quote ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(quote ? buildQuoteUpdatePayload(data) : buildQuoteCreatePayload(data)),
     });
     setQuote(payload.quote);
     onSaved(payload.quote);

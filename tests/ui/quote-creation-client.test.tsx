@@ -1,6 +1,6 @@
 /** @vitest-environment happy-dom */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createQuoteWithAttachments, markQuoteAsSent } from '@/app/(dashboard)/quotes/quote-creation-client';
+import { buildQuoteCreatePayload, buildQuoteUpdatePayload, createQuoteWithAttachments, markQuoteAsSent } from '@/app/(dashboard)/quotes/quote-creation-client';
 
 const mockUpload = vi.hoisted(() => vi.fn());
 
@@ -16,6 +16,16 @@ describe('createQuoteWithAttachments', () => {
       json: async () => ({ quote: { id: 'quote-1', quote_reference: 'Q-1' } }),
     })));
     mockUpload.mockResolvedValue({});
+  });
+
+  it('keeps creation tokens out of edits while preserving selected site and contact snapshots', () => {
+    const data = { request_id: 'stable-create-token', attachment_files: [], estimated_duration_hours: 1.5,
+      customer_site_id: 'south', attention_name: 'Sam South', attention_email: 'south@ffts.test',
+      site_address: 'Saved south entrance' } as never;
+    const update = buildQuoteUpdatePayload(data);
+    expect(update).toEqual({ customer_site_id: 'south', attention_name: 'Sam South',
+      attention_email: 'south@ffts.test', site_address: 'Saved south entrance', estimated_duration_minutes: 90 });
+    expect(buildQuoteCreatePayload(data)).toEqual({ ...update, request_id: 'stable-create-token' });
   });
 
   it('creates the Quote before uploading every selected client attachment', async () => {

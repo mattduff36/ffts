@@ -177,7 +177,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (sensitiveAccessResponse) return sensitiveAccessResponse;
 
     const body = await request.json();
-    const { action, line_items, manager_profile_id, approver_profile_id, secondary_contact_ids, ...quoteUpdates } = body as {
+    // Creation idempotency tokens are not quote columns, including from older edit clients.
+    const { action, line_items, manager_profile_id, approver_profile_id, secondary_contact_ids, request_id: _requestId, ...quoteUpdates } = body as {
       action?: string;
       manager_profile_id?: string;
       approver_profile_id?: string;

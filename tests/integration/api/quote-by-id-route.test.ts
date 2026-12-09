@@ -224,6 +224,22 @@ describe('PATCH /api/quotes/[id]', () => {
     else expect(mockQuoteUpdate).not.toHaveBeenCalled();
   });
 
+  it('ignores an older edit client creation token while saving contact snapshots', async () => {
+    const { PATCH } = await import('@/app/api/quotes/[id]/route');
+    mockFetchQuoteBundle.mockResolvedValue({ quote: { id: 'quote-1', status: 'draft', is_latest_version: true },
+      lineItems: [], selectedSecondaryContacts: [] });
+    const response = await PATCH(new NextRequest('http://localhost/api/quotes/quote-1', {
+      method: 'PATCH', body: JSON.stringify({ request_id: 'create-token',
+        attention_name: 'Sam South', attention_email: 'south@ffts.test' }),
+    }), { params: Promise.resolve({ id: 'quote-1' }) });
+    expect(response.status).toBe(200);
+    expect(mockQuoteUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      attention_name: 'Sam South', attention_email: 'south@ffts.test', updated_by: 'user-1',
+    }));
+    expect(mockQuoteUpdate.mock.calls[0][0]).not.toHaveProperty('request_id');
+    expect(mockSendQuoteToCustomerEmail).not.toHaveBeenCalled();
+  });
+
   it('returns a validation error when confirm_and_send has no customer email', async () => {
     const { PATCH } = await import('@/app/api/quotes/[id]/route');
     mockFetchQuoteBundle.mockResolvedValue({

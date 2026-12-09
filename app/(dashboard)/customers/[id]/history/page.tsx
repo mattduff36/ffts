@@ -426,10 +426,10 @@ export default function CustomerHistoryPage({ params }: PageProps) {
             <div className="space-y-2">
               {quotes.map(q => (
                 <Link key={q.id} href={`/quotes?customer_id=${customer.id}&quote_id=${q.id}`} className="block group">
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-slate-900/50 hover:bg-slate-700/50 border border-slate-700/50 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono font-semibold text-brand-yellow text-sm">{q.quote_reference}</span>
-                      <div>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-3 rounded-lg bg-slate-900/50 hover:bg-slate-700/50 border border-slate-700/50 transition-colors">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="shrink-0 font-mono font-semibold text-brand-yellow text-sm">{q.quote_reference}</span>
+                      <div className="min-w-0">
                         <span className="text-sm text-slate-300 truncate max-w-[200px] block">{customer.company_name}</span>
                         <span className="block truncate text-xs text-slate-400">{q.customer_site?.site_name || 'Site not set'}</span>
                         <span className="block truncate text-sm text-slate-300">{q.subject_line || 'Untitled'}</span>
@@ -438,7 +438,7 @@ export default function CustomerHistoryPage({ params }: PageProps) {
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="text-sm text-muted-foreground">{format(new Date(q.quote_date), 'dd/MM/yyyy')}</span>
                       <span className="text-sm font-semibold text-white">
                         £{Number(q.total || 0).toLocaleString('en-GB', { minimumFractionDigits: 2 })}

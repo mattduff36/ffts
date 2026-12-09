@@ -19,7 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SensitiveModuleGate, SensitiveModuleSessionManager, useSensitiveModuleAccess } from '@/components/security/SensitiveModuleGate';
 import { QuotesTable } from './components/QuotesTable';
 import type { QuoteSettingsSubTab } from './components/settings/QuoteSettingsTab';
-import { buildQuoteCreatePayload, markQuoteAsSent, runQuoteWorkflowAction, uploadClientQuoteAttachments } from './quote-creation-client';
+import { buildQuoteCreatePayload, buildQuoteUpdatePayload, markQuoteAsSent, runQuoteWorkflowAction, uploadClientQuoteAttachments } from './quote-creation-client';
 import type { QuoteQuickWorkflowAction } from './quote-quick-actions';
 import { QuoteMarkAsAcceptedDialog } from './components/QuoteMarkAsAcceptedDialog';
 import { getQuoteManagerNameFilterValue, normalizeQuoteManagerName } from './types';
@@ -600,7 +600,7 @@ export default function QuotesPage() {
     const res = await fetch(`/api/quotes/${editingQuote.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildQuoteCreatePayload(data)),
+      body: JSON.stringify(buildQuoteUpdatePayload(data)),
     });
     if (!res.ok) {
       const err = await res.json();

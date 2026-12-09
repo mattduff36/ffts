@@ -25,11 +25,17 @@ export async function markQuoteAsSent(quoteId: string): Promise<Quote> {
   return runQuoteWorkflowAction(quoteId, 'mark_as_sent');
 }
 
-export function buildQuoteCreatePayload(data: QuoteFormData) {
-  const { attachment_files: _attachmentFiles, estimated_duration_hours, ...payload } = data;
+export function buildQuoteUpdatePayload(data: QuoteFormData) {
+  const { attachment_files: _attachmentFiles, request_id: _requestId, estimated_duration_hours, ...payload } = data;
   return {
     ...payload,
     ...(estimated_duration_hours !== undefined ? { estimated_duration_minutes: estimated_duration_hours === '' ? null : Math.round(Number(estimated_duration_hours) * 60) } : {}),
+  };
+}
+
+export function buildQuoteCreatePayload(data: QuoteFormData) {
+  return {
+    ...buildQuoteUpdatePayload(data),
     request_id: data.request_id || crypto.randomUUID(),
   };
 }

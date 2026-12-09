@@ -245,7 +245,7 @@ export function HgvInspectionPDF({ inspection, hgv, operator, items, defectsWith
         </View>
 
         <View style={styles.companyHeader}>
-          <Text style={[styles.companyName, { color: templateConfig.branding.brandColor }]}>
+          <Text style={[styles.companyName, { color: '#21543e' }]}>
             {templateConfig.branding.companyName}
           </Text>
           <Text style={styles.companyDetails}>{getPdfRegisteredOfficeLine()}</Text>

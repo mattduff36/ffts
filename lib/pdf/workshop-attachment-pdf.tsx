@@ -4,8 +4,8 @@ import { format } from 'date-fns';
 import { formatAssetMeterReading, getAssetMeterLabel, type AssetMeterUnit } from '@/lib/workshop-tasks/asset-meter';
 import { templateConfig } from '@/lib/config/template-config';
 
-const BRAND_YELLOW = '#f2cc0c';
-const BRAND_YELLOW_LIGHT = '#fff6cc';
+const BRAND_YELLOW = '#9ecf6d';
+const BRAND_YELLOW_LIGHT = '#f0f8e7';
 const BRAND_TEXT = '#111827';
 const LOLER_THOROUGH_EXAMINATION = 'LOLER THOROUGH EXAMINATION';
 const LEGACY_LOLER_TYPO_PATTERN = new RegExp(`\\b${['LOLO', 'R'].join('')}\\b`, 'gi');
@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
   },
   statLabel: {
     fontSize: 8,
-    color: '#64748b',
+    color: '#475569',
   },
   checklistSectionTitle: {
     fontSize: 10,
@@ -245,7 +245,7 @@ const styles = StyleSheet.create({
     color: '#ffffff',
   },
   statusPending: {
-    backgroundColor: BRAND_YELLOW,
+    backgroundColor: '#f2cc0c',
     color: BRAND_TEXT,
   },
   valueBadge: {

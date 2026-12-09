@@ -10,8 +10,8 @@ import {
 import { QUOTE_VAT_RATE_NOTICE } from '@/lib/quotes/quote-vat-notice';
 import { templateConfig } from '@/lib/config/template-config';
 
-const BRAND_YELLOW = '#f2cc0c';
-const BRAND_YELLOW_LIGHT = '#fff6cc';
+const BRAND_YELLOW = '#9ecf6d';
+const BRAND_YELLOW_LIGHT = '#f0f8e7';
 const BRAND_TEXT = '#111827';
 const BRAND_MUTED = '#475569';
 const BRAND_BORDER = '#cbd5e1';

@@ -295,7 +295,7 @@ async function main() {
             <h2>Sensitive access PIN verification</h2>
             <p>Hello Alex Preview,</p>
             <p>Use this verification code to set up your sensitive access PIN:</p>
-            <div style="font-size: 28px; font-weight: 700; letter-spacing: 6px; padding: 16px; border: 2px solid #F1D64A; display: inline-block;">${code}</div>
+            <div style="font-size: 28px; font-weight: 700; letter-spacing: 6px; padding: 16px; border: 2px solid #9ecf6d; display: inline-block;">${code}</div>
             <p>This code expires in 15 minutes.</p>
             <p style="color: #6b7280; font-size: 14px;">If you did not request this, contact an admin immediately.</p>
           </body>
@@ -356,7 +356,7 @@ async function main() {
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
           </head>
           <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-            <div style="background-color: #F1D64A; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;">
+            <div style="background-color: #9ecf6d; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;">
               <h1 style="margin: 0; color: #252525;">${escapeHtml(appName)}</h1>
             </div>
             
@@ -367,7 +367,7 @@ async function main() {
               
               <p>You have requested to receive the following RAMS document via email:</p>
               
-              <div style="background-color: #fff; border: 2px solid #F1D64A; border-radius: 8px; padding: 20px; margin: 20px 0;">
+              <div style="background-color: #fff; border: 2px solid #9ecf6d; border-radius: 8px; padding: 20px; margin: 20px 0;">
                 <h3 style="margin: 0 0 10px 0; color: #252525;">Example Site Induction RAMS</h3>
                 <p style="margin: 0; color: #666; font-size: 14px;">Sample preview document description for template review.</p>
               </div>

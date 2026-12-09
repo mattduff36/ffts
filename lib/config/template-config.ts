@@ -66,14 +66,14 @@ export const templateConfig: TemplatePublicConfig = {
       process.env.NEXT_PUBLIC_FAVICON_PATH,
       '/images/forest-farm/favicon.svg'
     ),
-    brandColor: readPublicEnv(process.env.NEXT_PUBLIC_BRAND_COLOR, '#F1D64A'),
+    brandColor: readPublicEnv(process.env.NEXT_PUBLIC_BRAND_COLOR, '#9ecf6d'),
     brandColorHover: readPublicEnv(
       process.env.NEXT_PUBLIC_BRAND_COLOR_HOVER,
-      '#CFB840'
+      '#85bc4e'
     ),
     brandColorLight: readPublicEnv(
       process.env.NEXT_PUBLIC_BRAND_COLOR_LIGHT,
-      '#FCF8DE'
+      '#f0f8e7'
     ),
     backgroundColor: readPublicEnv(
       process.env.NEXT_PUBLIC_PWA_BACKGROUND_COLOR,
@@ -145,10 +145,10 @@ export function getTemplateBrandCssVariables(): Record<string, string> {
     '--background': backgroundColor,
     '--card': backgroundColor,
     '--popover': backgroundColor,
-    '--brand-yellow': hexToHslTriplet(templateConfig.branding.brandColor, '48 87% 69%'),
-    '--brand-yellow-hover': hexToHslTriplet(templateConfig.branding.brandColorHover, '48 73% 56%'),
-    '--brand-yellow-light': hexToHslTriplet(templateConfig.branding.brandColorLight, '48 100% 94%'),
-    '--primary': hexToHslTriplet(templateConfig.branding.brandColor, '48 87% 69%'),
-    '--ring': hexToHslTriplet(templateConfig.branding.brandColor, '48 87% 69%'),
+    '--brand-yellow': hexToHslTriplet(templateConfig.branding.brandColor, '90 51% 62%'),
+    '--brand-yellow-hover': hexToHslTriplet(templateConfig.branding.brandColorHover, '90 45% 52%'),
+    '--brand-yellow-light': hexToHslTriplet(templateConfig.branding.brandColorLight, '90 55% 94%'),
+    '--primary': hexToHslTriplet(templateConfig.branding.brandColor, '90 51% 62%'),
+    '--ring': hexToHslTriplet(templateConfig.branding.brandColor, '90 51% 62%'),
   };
 }

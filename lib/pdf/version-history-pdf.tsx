@@ -16,7 +16,7 @@ interface VersionHistoryMonthGroup {
   entries: ReleaseHistoryEntry[];
 }
 
-const BRAND_YELLOW = '#f2cc0c';
+const BRAND_YELLOW = '#9ecf6d';
 const BRAND_TEXT = '#111827';
 
 const styles = StyleSheet.create({
@@ -44,7 +44,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   monthTitle: {
-    backgroundColor: '#fff7cc',
+    backgroundColor: '#f0f8e7',
     border: `1pt solid ${BRAND_YELLOW}`,
     borderRadius: 3,
     fontSize: 12,

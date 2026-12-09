@@ -138,7 +138,7 @@ export async function POST(
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
             </head>
             <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-              <div style="background-color: #F1D64A; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;">
+              <div style="background-color: #9ecf6d; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;">
                 <h1 style="margin: 0; color: #252525;">${templateConfig.branding.appName}</h1>
               </div>
               
@@ -149,7 +149,7 @@ export async function POST(
                 
                 <p>You have requested to receive the following RAMS document via email:</p>
                 
-                <div style="background-color: #fff; border: 2px solid #F1D64A; border-radius: 8px; padding: 20px; margin: 20px 0;">
+                <div style="background-color: #fff; border: 2px solid #9ecf6d; border-radius: 8px; padding: 20px; margin: 20px 0;">
                   <h3 style="margin: 0 0 10px 0; color: #252525;">${escapedTitle}</h3>
                   ${escapedDescription ? `<p style="margin: 0; color: #666; font-size: 14px;">${escapedDescription}</p>` : ''}
                 </div>

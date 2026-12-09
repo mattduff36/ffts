@@ -9,8 +9,8 @@ import {
 } from '@/lib/checklists/inventory-service-checklist';
 import { templateConfig } from '@/lib/config/template-config';
 
-const BRAND_YELLOW = '#f2cc0c';
-const BRAND_YELLOW_LIGHT = '#fff6cc';
+const BRAND_YELLOW = '#9ecf6d';
+const BRAND_YELLOW_LIGHT = '#f0f8e7';
 const BRAND_TEXT = '#111827';
 
 const styles = StyleSheet.create({
@@ -105,7 +105,7 @@ const styles = StyleSheet.create({
   },
   statLabel: {
     fontSize: 8,
-    color: '#64748b',
+    color: '#475569',
   },
   tableHeader: {
     flexDirection: 'row',

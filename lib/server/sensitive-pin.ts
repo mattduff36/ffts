@@ -154,7 +154,7 @@ async function sendVerificationEmail(params: {
             <h2>Sensitive access PIN verification</h2>
             <p>Hello ${params.name},</p>
             <p>Use this verification code to ${action} your sensitive access PIN:</p>
-            <div style="font-size: 28px; font-weight: 700; letter-spacing: 6px; padding: 16px; border: 2px solid #F1D64A; display: inline-block;">${params.code}</div>
+            <div style="font-size: 28px; font-weight: 700; letter-spacing: 6px; padding: 16px; border: 2px solid #9ecf6d; display: inline-block;">${params.code}</div>
             <p>This code expires in ${VERIFICATION_CODE_TTL_MINUTES} minutes.</p>
             <p style="color: #6b7280; font-size: 14px;">If you did not request this, contact an admin immediately.</p>
           </body>

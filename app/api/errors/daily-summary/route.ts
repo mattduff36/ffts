@@ -124,7 +124,7 @@ export async function POST(request: NextRequest) {
 
     <!-- Error Breakdown by Type -->
     <div style="margin-bottom: 30px;">
-      <h3 style="color: #333; border-bottom: 2px solid #f1d64a; padding-bottom: 10px; margin-bottom: 15px;">🏷️ Errors by Type</h3>
+      <h3 style="color: #333; border-bottom: 2px solid #9ecf6d; padding-bottom: 10px; margin-bottom: 15px;">🏷️ Errors by Type</h3>
       <table style="width: 100%; border-collapse: collapse;">
         ${topErrorTypes.map(([type, count]) => `
           <tr>
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
 
     <!-- Error Breakdown by Component -->
     <div style="margin-bottom: 30px;">
-      <h3 style="color: #333; border-bottom: 2px solid #f1d64a; padding-bottom: 10px; margin-bottom: 15px;">🧩 Errors by Component</h3>
+      <h3 style="color: #333; border-bottom: 2px solid #9ecf6d; padding-bottom: 10px; margin-bottom: 15px;">🧩 Errors by Component</h3>
       <table style="width: 100%; border-collapse: collapse;">
         ${topComponents.map(([component, count]) => `
           <tr>
@@ -154,7 +154,7 @@ export async function POST(request: NextRequest) {
 
     <!-- Top Affected Users -->
     <div style="margin-bottom: 30px;">
-      <h3 style="color: #333; border-bottom: 2px solid #f1d64a; padding-bottom: 10px; margin-bottom: 15px;">👥 Most Affected Users</h3>
+      <h3 style="color: #333; border-bottom: 2px solid #9ecf6d; padding-bottom: 10px; margin-bottom: 15px;">👥 Most Affected Users</h3>
       <table style="width: 100%; border-collapse: collapse;">
         ${topUsers.map(([user, count]) => `
           <tr>
@@ -169,7 +169,7 @@ export async function POST(request: NextRequest) {
 
     <!-- Top 10 Most Frequent Errors -->
     <div style="margin-bottom: 30px;">
-      <h3 style="color: #333; border-bottom: 2px solid #f1d64a; padding-bottom: 10px; margin-bottom: 15px;">🔝 Most Frequent Errors</h3>
+      <h3 style="color: #333; border-bottom: 2px solid #9ecf6d; padding-bottom: 10px; margin-bottom: 15px;">🔝 Most Frequent Errors</h3>
       <div style="background: #f9fafb; padding: 15px; border-radius: 5px;">
         ${topErrors.map((error, index) => `
           <div style="margin-bottom: ${index < topErrors.length - 1 ? '15px' : '0'}; padding-bottom: ${index < topErrors.length - 1 ? '15px' : '0'}; border-bottom: ${index < topErrors.length - 1 ? '1px solid #e5e7eb' : 'none'};">
@@ -187,7 +187,7 @@ export async function POST(request: NextRequest) {
 
     <!-- Latest Errors (Detailed) -->
     <div style="margin-bottom: 30px;">
-      <h3 style="color: #333; border-bottom: 2px solid #f1d64a; padding-bottom: 10px; margin-bottom: 15px;">🕐 Latest Errors (Last 5)</h3>
+      <h3 style="color: #333; border-bottom: 2px solid #9ecf6d; padding-bottom: 10px; margin-bottom: 15px;">🕐 Latest Errors (Last 5)</h3>
       ${latestErrors.map((error, index) => {
         const timestamp = new Date(error.timestamp).toLocaleString('en-GB', {
           hour: '2-digit',

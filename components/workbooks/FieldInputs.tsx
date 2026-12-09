@@ -3,6 +3,7 @@
 import { createContext, useContext, useId, useRef, useState, type ChangeEvent } from 'react';
 import { Camera, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AnswerChoices, type AnswerOutcomes } from './AnswerChoices';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { SignaturePad } from '@/components/forms/SignaturePad';
@@ -210,6 +211,7 @@ interface FieldInputProps {
   value: unknown;
   onChange: (value: unknown) => void;
   hospitalOptions?: string[];
+  outcomes?: AnswerOutcomes;
 }
 function HospitalInput({ field, value, onChange, options }: FieldInputProps & { options: string[] }) {
   const id = useId();
@@ -233,10 +235,14 @@ function HospitalInput({ field, value, onChange, options }: FieldInputProps & { 
   );
 }
 
-export function FieldInput({ field, value, onChange, hospitalOptions }: FieldInputProps) {
+export function FieldInput({ field, value, onChange, hospitalOptions, outcomes }: FieldInputProps) {
   const id = useId();
   const name = field.label + (field.required ? ' (required)' : '');
   const string = textValue(value);
+  if (field.type === 'choice' || field.type === 'yesno')
+    return <AnswerChoices label={name} value={value}
+      options={field.type === 'yesno' ? ['Yes', 'No'] : (field.options ?? [])}
+      outcomes={outcomes} onChange={onChange} />;
   if (field.type === 'text' && hospitalOptions?.length && ['nearest-ae', 'dailyHospital'].includes(field.id))
     return <HospitalInput field={field} value={value} onChange={onChange} options={hospitalOptions} />;
   if (field.type === 'signature')
@@ -290,19 +296,7 @@ export function FieldInput({ field, value, onChange, hospitalOptions }: FieldInp
       <label className={labelClass} htmlFor={id}>
         {name}
       </label>
-      {field.type === 'choice' || field.type === 'yesno' ? (
-        <select
-          id={id}
-          className={control}
-          value={string}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          <option value="">Choose an answer</option>
-          {(field.type === 'yesno' ? ['Yes', 'No'] : (field.options ?? [])).map((x) => (
-            <option key={x}>{x}</option>
-          ))}
-        </select>
-      ) : field.type === 'textarea' ? (
+      {field.type === 'textarea' ? (
         <Textarea
           id={id}
           rows={3}

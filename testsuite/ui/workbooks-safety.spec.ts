@@ -6,7 +6,7 @@ import { verifyDevelopmentAppTarget } from '../helpers/preflight';
 import { getTestUser } from '../helpers/auth';
 import { cleanupSafetyRuns, createSafetyRun, safetyDaily, safetyNotes } from '../helpers/workbook-safety';
 
-test('solo assessment, editable A&E and reason-only stopped work retain safety gates', async ({ browser }, info) => {
+test('answer tiles, solo assessment, A&E and stopped work retain safety gates', async ({ browser }, info) => {
   test.setTimeout(420_000);
   const { appOrigin } = await verifyDevelopmentAppTarget();
   const db = new pg.Client(developmentPgOptions(process.env));
@@ -34,6 +34,9 @@ test('solo assessment, editable A&E and reason-only stopped work retain safety g
     const run = await read(page, id);
     if (run.stage === 'assessment') await btn.click();
   }
+  const choices = (scope: Page | Locator, label: string) => scope.getByRole('radiogroup', { name: label, exact: true });
+  const answer = (scope: Page | Locator, label: string, value: string) =>
+    choices(scope, label).getByRole('radio', { name: value, exact: true }).locator('..').click();
   async function save(page: Page) {
     const response = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/workbooks' && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
@@ -54,19 +57,23 @@ test('solo assessment, editable A&E and reason-only stopped work retain safety g
   }
   async function images(page: Page, name: string, target: Locator) {
     await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
-    for (const [mode, width, height] of [['desktop', 1440, 940], ['mobile', 390, 844], ['short', 844, 390]] as const) {
+    for (const [mode, width, height] of [['desktop', 1440, 940], ['mobile', 320, 740], ['short', 844, 390]] as const) {
       await page.setViewportSize({ width, height });
-      await target.scrollIntoViewIfNeeded();
+      await target.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }));
+      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(await target.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      await target.evaluate((element) => {
-        element.scrollIntoView({ block: 'start' });
-        for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-          if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY))
-            parent.scrollTop = Math.max(0, parent.scrollTop - 100);
-        }
-      });
-      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      const tiles = await target.locator('input[type="radio"]').evaluateAll((inputs) => inputs.map((input) => {
+        const tile = input.nextElementSibling!;
+        const rect = tile.getBoundingClientRect(), css = getComputedStyle(tile);
+        return { width: rect.width, height: rect.height, font: parseFloat(css.fontSize), fits: tile.scrollWidth <= tile.clientWidth };
+      }));
+      for (const tile of tiles) {
+        expect(tile.width).toBeGreaterThanOrEqual(44);
+        expect(tile.height).toBeGreaterThanOrEqual(48);
+        expect(tile.font).toBeGreaterThanOrEqual(14);
+        expect(tile.fits).toBe(true);
+      }
       await page.screenshot({ path: info.outputPath(name + '-' + mode + '.png'), animations: 'disabled' });
     }
     await page.setViewportSize({ width: 390, height: 844 });
@@ -88,7 +95,51 @@ test('solo assessment, editable A&E and reason-only stopped work retain safety g
     await open(c, run.id);
     await expect(c.getByText(/^Working alone:/)).toBeVisible();
     await expect(c.getByLabel('Nearest A&E today (required)', { exact: true })).toHaveValue(safetyDaily.dailyHospital);
-    await images(c, 'solo-assessment', c.getByText(/^Working alone:/));
+    const changedLabel = 'Have risks or conditions changed since the survey? (required)';
+    const changed = choices(c, changedLabel);
+    await changed.getByRole('radio', { name: 'No', exact: true }).focus();
+    await c.keyboard.press('ArrowLeft');
+    await expect(changed.getByRole('radio', { name: 'Yes', exact: true })).toBeChecked();
+    await expect(changed.getByRole('radio', { name: 'Yes', exact: true })).toBeFocused();
+    await c.getByRole('button', { name: 'Clear answer: ' + changedLabel, exact: true }).focus();
+    await c.keyboard.press('Enter');
+    await expect(changed.locator('input:checked')).toHaveCount(0);
+    await c.keyboard.press('Space');
+    await expect(changed.getByRole('radio', { name: 'Yes', exact: true })).toBeChecked();
+    const yesTile = changed.getByRole('radio', { name: 'Yes', exact: true }).locator('..');
+    await yesTile.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect(yesTile.locator('span[data-outcome]')).toHaveCSS('font-size', '14px');
+    expect(await yesTile.locator('span[data-outcome]').evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe('none');
+    const borders = await changed.locator('span[data-outcome]').evaluateAll((tiles) => tiles.map((tile) => getComputedStyle(tile).borderColor));
+    expect(borders[0]).not.toBe(borders[1]);
+    await c.screenshot({ path: info.outputPath('keyboard-focus.png'), animations: 'disabled' });
+    await c.getByLabel('Changed risks (required)', { exact: true }).fill('Synthetic vehicle movement');
+    await c.getByLabel('Control measures (required)', { exact: true }).fill('Use the agreed pedestrian route');
+    await answer(c, changedLabel, 'No');
+    await expect(c.getByLabel('Changed risks (required)', { exact: true })).toHaveCount(0);
+    await answer(c, changedLabel, 'Yes');
+    await expect(c.getByLabel('Changed risks (required)', { exact: true })).toHaveValue('Synthetic vehicle movement');
+    await images(c, 'assessment-conditions', changed.locator('..'));
+    await answer(c, changedLabel, 'No');
+    const waterLabel = 'Working near water? (required)';
+    await choices(c, waterLabel).getByRole('radio', { name: 'Yes', exact: true }).locator('..').tap();
+    await c.getByLabel('Designated water rescuer (required)', { exact: true }).fill('Synthetic assigned rescuer');
+    await c.getByLabel('Water rescue plan (required)', { exact: true }).fill('Recorded site arrangements');
+    await answer(c, waterLabel, 'No');
+    await expect(c.getByLabel('Water rescue plan (required)', { exact: true })).toHaveCount(0);
+    await answer(c, waterLabel, 'Yes');
+    await expect(c.getByLabel('Water rescue plan (required)', { exact: true })).toHaveValue('Recorded site arrangements');
+    await images(c, 'hazard-yes-neutral', choices(c, waterLabel).locator('..'));
+    const ppeLabel = 'PPE – checked and fit for use? (required)';
+    await c.getByRole('button', { name: 'Clear answer: ' + ppeLabel, exact: true }).click();
+    await expect(choices(c, ppeLabel).locator('input:checked')).toHaveCount(0);
+    await images(c, 'unanswered-check', choices(c, ppeLabel).locator('..'));
+    await answer(c, ppeLabel, 'No');
+    await images(c, 'failed-check', choices(c, ppeLabel).locator('..'));
+    await save(c); await open(c, run.id);
+    await expect(choices(c, waterLabel).getByRole('radio', { name: 'Yes', exact: true })).toBeChecked();
+    await expect(c.getByLabel('Water rescue plan (required)', { exact: true })).toHaveValue('Recorded site arrangements');
+    await expect(choices(c, ppeLabel).getByRole('radio', { name: 'No', exact: true })).toBeChecked();
     await p.goto('/workbooks?view=reports', { waitUntil: 'domcontentloaded' });
     await p.getByRole('button', { name: 'Reports and rules', exact: true }).click();
     await p.getByRole('tab', { name: 'Daily checks', exact: true }).click();
@@ -127,8 +178,9 @@ test('solo assessment, editable A&E and reason-only stopped work retain safety g
     expect((await bypass.json()).error).toContain('Resolve and pass');
     expect((await p.request.post('/api/workbooks', { data: { action: 'save', id: run.id, revision: run.revision,
       patch: { answers: { ...run.answers, _assessment: [{ ...safetyDaily }], _safetyFollowup: safetyNotes(run) } } } })).status()).toBe(400);
-    await c.getByLabel('PPE – checked and fit for use? (required)', { exact: true }).selectOption('Yes');
-    await c.getByLabel('Chainsaw – checked and fit for use? (required)', { exact: true }).selectOption('Yes');
+    await answer(c, ppeLabel, 'Yes');
+    await answer(c, 'Chainsaw – checked and fit for use? (required)', 'Yes');
+    await images(c, 'passing-check', choices(c, ppeLabel).locator('..'));
     await c.getByRole('button', { name: 'Submit assessment', exact: true }).focus();
     await c.keyboard.press('Enter');
     await expect(c.getByRole('alert').filter({ hasText: 'Resolve and pass' })).toBeVisible();
@@ -137,8 +189,8 @@ test('solo assessment, editable A&E and reason-only stopped work retain safety g
       await group.getByLabel('Control measures / action taken').fill('Defective equipment isolated; replacement inspected');
       await group.getByLabel('Office discussion and agreed advice').fill('Discussed with office; replacement and controls agreed');
       await group.getByLabel('Outcome and next steps').fill('Replacement passed; team briefed');
-      await group.getByLabel('Follow-up decision').selectOption('proceed');
-      await group.getByLabel('Reassessment passed?').selectOption('Yes');
+      await answer(group, 'Follow-up decision', 'Safe to proceed after reassessment');
+      await answer(group, 'Reassessment passed?', 'Yes');
     }
     await images(c, 'safety-follow-up', risk);
     await save(c);
@@ -149,22 +201,29 @@ test('solo assessment, editable A&E and reason-only stopped work retain safety g
     await sign(c, 'Visit lead signature');
     await c.getByRole('button', { name: 'Submit assessment', exact: true }).click();
     await expect(c.getByRole('button', { name: 'Issue job sheet', exact: true })).toBeVisible();
-    const results = c.getByRole('combobox', { name: /^Result for item/ });
-    for (let i = 0; i < await results.count(); i++) await results.nth(i).selectOption('Completed');
-    await expect(c.getByLabel('Job result (required)', { exact: true })).toHaveValue('');
-    await c.getByLabel('Job result (required)', { exact: true }).selectOption('Job complete - ready to invoice');
+    const results = c.getByRole('radiogroup', { name: /^Result for item/ });
+    for (let i = 0; i < await results.count(); i++) await results.nth(i).getByRole('radio', { name: 'Completed', exact: true }).locator('..').click();
+    const resultChoices = choices(c, 'Job result (required)');
+    await expect(resultChoices.locator('input:checked')).toHaveCount(0);
+    await answer(c, 'Job result (required)', 'Job complete - further work required');
+    await expect(c.getByLabel('Reason or outstanding work (required)', { exact: true })).toBeVisible();
+    await images(c, 'job-result-long-labels', resultChoices.locator('..'));
+    await c.getByRole('button', { name: 'Clear answer: Job result (required)', exact: true }).click();
+    await expect(resultChoices.locator('input:checked')).toHaveCount(0);
+    await answer(c, 'Job result (required)', 'Job complete - ready to invoice');
     await c.getByLabel('Actual time on site (minutes) (required)').fill('5');
     await c.getByLabel('Crew lead (required)').fill('Testsuite lead');
-    await c.getByLabel('Sign-off status (required)').selectOption('Unavailable');
+    await answer(c, 'Sign-off status (required)', 'Unavailable');
     await c.getByRole('button', { name: 'Issue job sheet', exact: true }).click();
     await expect(c.getByText('Read only', { exact: true })).toBeVisible();
     expect(await read(c, run.id)).toMatchObject({ stage: 'complete', outcome: 'Job complete - ready to invoice' });
+    await expect(choices(c, 'Job result (required)').getByRole('radio', { name: 'Job complete - ready to invoice', exact: true })).toBeDisabled();
 
     run = runs[1];
     await open(c, run.id);
     await c.getByLabel('Record work stopped / unable to proceed', { exact: true }).check();
-    await expect(c.getByLabel('Stopped work job result (required)')).toHaveValue('');
-    await c.getByLabel('Stopped work job result (required)').selectOption('Job incomplete');
+    await expect(choices(c, 'Stopped work job result (required)').locator('input:checked')).toHaveCount(0);
+    await answer(c, 'Stopped work job result (required)', 'Job incomplete');
     await c.getByRole('button', { name: 'Record unable to proceed', exact: true }).click();
     await expect(c.getByRole('alert').filter({ hasText: 'why work stopped' })).toBeVisible();
     await expect(c.getByLabel('Office discussion (optional)', { exact: true })).toHaveValue('');
@@ -212,6 +271,15 @@ test('solo assessment, editable A&E and reason-only stopped work retain safety g
     await db.query('update workbooks_pilot.runs set body=$2 where id=$1', [survey.id, survey]);
     await open(p, survey.id);
     await p.getByLabel('Survey worksheet', { exact: true }).selectOption('site-assessment');
+    await answer(p, 'Can vehicles directly access every work item? (required)', 'No');
+    await p.getByLabel('Nearest suitable vehicle access', { exact: true }).fill('Synthetic side gate');
+    await answer(p, 'Is work at height required? (required)', 'Yes');
+    const accessLabel = 'Access method (select MEWP only for entirely MEWP work) (required)';
+    await answer(p, accessLabel, 'Other');
+    await p.getByLabel('Specify the access method', { exact: true }).fill('Synthetic access arrangements');
+    await images(p, 'survey-short-choices', choices(p, accessLabel).locator('..'));
+    await answer(p, 'Is work at height required? (required)', 'No');
+    await expect(p.getByLabel('Specify the access method', { exact: true })).toHaveCount(0);
     const surveyHospital = p.getByLabel('Nearest A&E', { exact: true });
     await expect(surveyHospital).toHaveValue('Other');
     await expect(p.getByLabel('Other A&E (required)', { exact: true })).toHaveValue('Legacy survey A&E and directions');
@@ -227,6 +295,17 @@ test('solo assessment, editable A&E and reason-only stopped work retain safety g
     await open(c, survey.id);
     await expect(c.getByLabel('Other A&E (required)', { exact: true })).toHaveValue('User supplied survey A&E');
     await images(c, 'ae-carried-forward', c.getByLabel('Other A&E (required)', { exact: true }));
+    await p.goto('/workbooks?view=designer', { waitUntil: 'domcontentloaded' });
+    await p.getByRole('button', { name: 'Designer', exact: true }).click();
+    await p.getByLabel('Workbook library', { exact: true }).selectOption('arboricultural-survey');
+    await p.getByRole('button', { name: 'Preview', exact: true }).click();
+    await p.getByRole('button', { name: 'Next worksheet', exact: true }).click();
+    await answer(p, 'Is work at height required? *', 'Yes');
+    await answer(p, 'Access method (select MEWP only for entirely MEWP work) *', 'Other');
+    await expect(p.getByLabel('Specify the access method', { exact: true })).toBeVisible();
+    await images(p, 'designer-answer-preview', choices(p, 'Access method (select MEWP only for entirely MEWP work) *').locator('..'));
+    await answer(p, 'Is work at height required? *', 'No');
+    await expect(p.getByLabel('Specify the access method', { exact: true })).toHaveCount(0);
   } finally {
     try {
     if (settingsTouched) {

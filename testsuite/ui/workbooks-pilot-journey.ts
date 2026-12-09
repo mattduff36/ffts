@@ -169,7 +169,7 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     await frame(p, '02-site-survey');
     await btn(p, 'Next worksheet').click();
     const select = (l: string, v: string) =>
-      p.getByLabel(l + ' (required)', { exact: true }).selectOption(v);
+      p.getByRole('radiogroup', { name: l + ' (required)', exact: true }).getByRole('radio', { name: v, exact: true }).locator('..').click();
     await expect(p.getByLabel('Nearest welfare arrangements (required)')).toBeVisible();
     const hospital = p.getByLabel('Nearest A&E', { exact: true });
     const hasHospital = (await hospital.count()) > 0;
@@ -274,17 +274,18 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
       .getByLabel('Current site conditions (required)')
       .fill('Conditions checked at site entry');
     await c
-      .getByLabel('Have risks or conditions changed since the survey? (required)')
-      .selectOption('Yes');
+      .getByRole('radiogroup', { name: 'Have risks or conditions changed since the survey? (required)' })
+      .getByRole('radio', { name: 'Yes', exact: true }).locator('..').click();
     await c.getByLabel('Changed risks (required)').fill('Delivery traffic');
     await c.getByLabel('Control measures (required)').fill('Station banksman');
     await c
-      .getByLabel('Wildlife assessment result (required)')
-      .selectOption('No new concerns observed');
+      .getByRole('radiogroup', { name: 'Wildlife assessment result (required)' })
+      .getByRole('radio', { name: 'No new concerns observed', exact: true }).locator('..').click();
     await c
       .getByLabel('Wildlife observations and controls (required)')
       .fill('Ground-level signs checked this morning.');
     const daily = (name: string) => c.getByLabel(name + ' (required)', { exact: true });
+    const answer = (name: string, value: string) => c.getByRole('radiogroup', { name: name + ' (required)', exact: true }).getByRole('radio', { name: value, exact: true }).locator('..').click();
     await expect(daily('Vehicle access today')).toHaveValue('Pedestrian gate');
     await expect(daily('Nearest A&E today')).toHaveValue(hasHospital ? 'Synthetic hospital' : '');
     if (!hasHospital) await daily('Nearest A&E today').fill('Synthetic hospital');
@@ -292,19 +293,19 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     await daily('Vehicle access today').fill('North gate today');
     await c.getByLabel(/I have checked access/).check();
     await daily('First aiders on site').fill('Pilot lead');
-    await daily('Will emergency vehicles meet you at the work site?').selectOption('Yes');
-    await daily('Is there a phone signal on site?').selectOption('Yes');
-    await daily('Working at height today?').selectOption('No');
+    await answer('Will emergency vehicles meet you at the work site?', 'Yes');
+    await answer('Is there a phone signal on site?', 'Yes');
+    await answer('Working at height today?', 'No');
     await daily('Applicable generic risk assessments').fill('Site access');
     await daily('Applicable COSHH assessments or none').fill('None');
-    await daily('Any additional hazards today?').selectOption('No');
-    await daily('Is it safe to proceed?').selectOption('Yes');
-    await daily('Rigging today?').selectOption('Yes');
+    await answer('Any additional hazards today?', 'No');
+    await answer('Is it safe to proceed?', 'Yes');
+    await answer('Rigging today?', 'Yes');
     await expect(daily('Estimated weight (kg)')).toBeVisible();
-    await daily('Rigging today?').selectOption('No');
+    await answer('Rigging today?', 'No');
     await expect(daily('Estimated weight (kg)')).toHaveCount(0);
-    await daily('Dangerous or uneven terrain?').selectOption('No');
-    await daily('Working near water?').selectOption('Yes');
+    await answer('Dangerous or uneven terrain?', 'No');
+    await answer('Working near water?', 'Yes');
     await daily('Designated water rescuer').fill('Pilot operator');
     await daily('Water rescue plan').fill('Synthetic site rescue plan');
     for (const item of [
@@ -316,9 +317,7 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
       'Hedge trimmer',
       'Ladders',
     ])
-      await daily(item + ' – checked and fit for use?').selectOption(
-        item === 'PPE' ? 'Yes' : 'Not in use'
-      );
+      await answer(item + ' – checked and fit for use?', item === 'PPE' ? 'Yes' : 'Not in use');
     await daily('Number of operators besides the visit lead').fill('1');
     await daily('Operator 1 name').fill('Pilot operator');
     await c.getByLabel(/I understand today/).check();
@@ -351,16 +350,16 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     await frame(c, '04-job-sheet');
     for (let i = 1; i <= 4; i++)
       await c
-        .getByLabel('Result for item ' + i + ' (required)')
-        .selectOption(i === 4 ? 'Further work required' : 'Completed');
-    await expect(c.getByLabel('Job result (required)')).toHaveValue('');
-    await c.getByLabel('Job result (required)').selectOption('Partially complete');
+        .getByRole('radiogroup', { name: 'Result for item ' + i + ' (required)', exact: true })
+        .getByRole('radio', { name: i === 4 ? 'Further work required' : 'Completed', exact: true }).locator('..').click();
+    await expect(c.getByRole('radiogroup', { name: 'Job result (required)', exact: true }).locator('input:checked')).toHaveCount(0);
+    await answer('Job result', 'Partially complete');
     await c.getByLabel('Actual time on site (minutes) (required)').fill('165');
     await c
       .getByLabel('Reason or outstanding work (required)')
       .fill('Return to clear retained arisings.');
     await c.getByLabel('Crew lead (required)').fill('Pilot lead');
-    await c.getByLabel('Sign-off status (required)').selectOption('Unavailable');
+    await answer('Sign-off status', 'Unavailable');
     await btn(c, 'Issue job sheet').tap();
     await expect(c.getByText('Read only', { exact: true })).toBeVisible({ timeout: 30000 });
     await p.goto(entry, { waitUntil: 'domcontentloaded', timeout: 90000 });

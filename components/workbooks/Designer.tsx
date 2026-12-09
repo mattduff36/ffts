@@ -27,6 +27,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
+import { AnswerChoices } from './AnswerChoices';
 import { Textarea } from '@/components/ui/textarea';
 import {
   activeAnswers,
@@ -359,6 +360,8 @@ function PreviewControl({
 }) {
   const domId = useId();
   const label = field.label + (field.required ? ' *' : '');
+  if (field.type === 'choice' || field.type === 'yesno')
+    return <AnswerChoices label={label} value={value} options={choices(field)} onChange={onChange} />;
   if (field.type === 'multi') {
     const selected = Array.isArray(value) ? value : [];
     return (
@@ -400,19 +403,7 @@ function PreviewControl({
       <label className="text-sm font-medium" htmlFor={domId}>
         {label}
       </label>
-      {choices(field).length > 0 ? (
-        <select
-          id={domId}
-          className={control}
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          <option value="">Choose an answer</option>
-          {choices(field).map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-      ) : field.type === 'photo' ? (
+      {field.type === 'photo' ? (
         <input
           id={domId}
           type="file"

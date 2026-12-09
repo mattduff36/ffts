@@ -3,7 +3,6 @@
 import { SafetyFollowup } from './SafetyFollowup';
 import { currentSafety, failedSafetyFields } from '@/lib/workbooks/safety';
 import { dailyGroups, leadDeclaration } from '@/lib/workbooks/daily';
-import { useId } from 'react';
 import { CalendarDays, FileCheck2 } from 'lucide-react';
 import type { WorkbookRun } from '@/lib/workbooks/model';
 import {
@@ -23,7 +22,8 @@ import {
   visibleAnswers,
   type AnswerRow,
 } from '@/lib/workbooks/validation';
-import { FieldInput, PhotoGallery, control } from './FieldInputs';
+import { FieldInput, PhotoGallery } from './FieldInputs';
+import { AnswerChoices as Choice } from './AnswerChoices';
 
 interface Props {
   run: WorkbookRun;
@@ -32,41 +32,6 @@ interface Props {
   hospitalOptions?: string[];
   onChange: (update: { answers: WorkbookRun['answers']; outcome: WorkbookRun['outcome'] }) => void;
 }
-function Choice({
-  label,
-  value,
-  options,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  value: unknown;
-  options: readonly string[];
-  onChange: (s: string) => void;
-  disabled?: boolean;
-}) {
-  const id = useId();
-  return (
-    <div className="space-y-2">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      <select
-        id={id}
-        className={control}
-        value={textValue(value)}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="">Choose an answer</option>
-        {options.map((s) => (
-          <option key={s}>{s}</option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
 export function SurveyEvidence({ run }: { run: WorkbookRun }) {
   return (
     <details className="rounded-lg border border-slate-700 bg-slate-900">
@@ -303,6 +268,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
                   <FieldInput
                     key={field.id}
                     field={field}
+                    outcomes={field.stop ? { pass: 'Yes', fail: field.stop } : undefined}
                     hospitalOptions={hospitalOptions}
                     value={row[field.id]}
                     onChange={(v) => setRow(field.id, v)}

@@ -1,9 +1,9 @@
 'use client';
 
-import { useId } from 'react';
 import type { WorkbookRun } from '@/lib/workbooks/model';
 import { currentSafety, emptySafetyNote, failedSafetyFields, type SafetyNote } from '@/lib/workbooks/safety';
-import { FieldInput, control } from './FieldInputs';
+import { FieldInput } from './FieldInputs';
+import { AnswerChoices } from './AnswerChoices';
 
 export function SafetyFollowup({ run, disabled, canReassess, stopping = false, onChange }: {
   run: WorkbookRun;
@@ -12,7 +12,6 @@ export function SafetyFollowup({ run, disabled, canReassess, stopping = false, o
   stopping?: boolean;
   onChange: (notes: WorkbookRun['answers'][string]) => void;
 }) {
-  const prefix = useId();
   const checks = run.safetyChecks ?? [];
   const current = currentSafety(run);
   const failed = failedSafetyFields(run.answers._assessment?.[0] ?? {});
@@ -59,16 +58,14 @@ export function SafetyFollowup({ run, disabled, canReassess, stopping = false, o
                     value={note[id as keyof SafetyNote]} onChange={(v) => set(id, v)} />
                 ))}
                 <div className="space-y-3">
-                  <label className="block space-y-2 text-sm" htmlFor={prefix + check.fieldId}>
-                    <span>Follow-up decision</span>
-                    <select id={prefix + check.fieldId} className={control} value={note.decision} onChange={(e) => set('decision', e.target.value)}>
-                      <option value="">Choose an outcome</option>
-                      <option value="open">Follow-up still open</option>
-                      {canReassess && <option value="proceed">Safe to proceed after reassessment</option>}
-                      <option value="stop">Unable to proceed</option>
-                    </select>
-                  </label>
+                  <AnswerChoices label="Follow-up decision" value={note.decision} onChange={(value) => set('decision', value)}
+                    options={[
+                      { value: 'open', label: 'Follow-up still open' },
+                      ...(canReassess ? [{ value: 'proceed', label: 'Safe to proceed after reassessment' }] : []),
+                      { value: 'stop', label: 'Unable to proceed' },
+                    ]} />
                   <FieldInput field={{ id: 'reassessment', label: 'Reassessment passed?', type: 'yesno' }}
+                    outcomes={{ pass: 'Yes', fail: 'No' }}
                     value={note.reassessment} onChange={(v) => set('reassessment', v)} />
                 </div>
               </fieldset>

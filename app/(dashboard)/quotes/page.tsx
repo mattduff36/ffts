@@ -75,6 +75,8 @@ interface QuoteManagerFilterOption {
 
 type QuotePageTab = 'overview' | 'current' | 'projects' | 'archived' | 'legacy' | 'settings';
 
+const mainTabClassName = 'min-h-[44px] min-w-0 gap-2 px-2 text-[14px] [&>svg]:shrink-0';
+
 function QuoteTabLoader() {
   return <PageLoader message="Loading quotes section..." />;
 }
@@ -880,29 +882,30 @@ export default function QuotesPage() {
         onValueChange={(value) => {
           if (isQuotePageTab(value)) handlePageTabChange(value);
         }}
+        className="@container w-full"
       >
-        <TabsList>
-          <TabsTrigger value="overview" className="gap-2">
+        <TabsList aria-label="Quotes navigation" className="grid w-full grid-cols-2 gap-y-1 @min-[336px]:grid-cols-3 @min-[640px]:grid-cols-6">
+          <TabsTrigger value="overview" className={mainTabClassName}>
             <LayoutDashboard className="h-4 w-4" />
             Overview
           </TabsTrigger>
-          <TabsTrigger value="current" className="gap-2">
+          <TabsTrigger value="current" className={mainTabClassName}>
             <Receipt className="h-4 w-4" />
             Current
           </TabsTrigger>
-          <TabsTrigger value="projects" className="gap-2">
+          <TabsTrigger value="projects" className={mainTabClassName}>
             <BriefcaseBusiness className="h-4 w-4" />
             Projects
           </TabsTrigger>
-          <TabsTrigger value="archived" className="gap-2">
+          <TabsTrigger value="archived" className={mainTabClassName}>
             <Archive className="h-4 w-4" />
             Archived
           </TabsTrigger>
-          <TabsTrigger value="legacy" className="gap-2">
+          <TabsTrigger value="legacy" className={mainTabClassName}>
             <Receipt className="h-4 w-4" />
             Legacy
           </TabsTrigger>
-          <TabsTrigger value="settings" className="gap-2">
+          <TabsTrigger value="settings" className={mainTabClassName}>
             <Settings className="h-4 w-4" />
             Settings
           </TabsTrigger>

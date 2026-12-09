@@ -2,6 +2,39 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.3.0
+
+**GIT COMMIT MESSAGE**
+`feat(workbooks): add accessible tap answers`
+
+**PUSHED AT**
+2026-12-09T22:01:53.452Z
+
+**WHAT CHANGED**
+Replace legacy SquireApp wording with FFTSApp. Add accessible tap answers. Apply FFTS green branding to document colours. Support solo assessments, A&E choices and signed stops. Save site changes and verify contact snapshots. Supply NODE_ENV in availability fixtures. Audit safety follow-up and stopped visits. Capture independent daily site checks and crew signatures. Record manual daily job results. Separate survey confirmation from visit assessment.
+
+**VERSION HISTORY DETAILS**
+- Save site changes and verify contact snapshots, with changes to background routes, app screens, interface components, shared logic, and automated tests.
+- Replace legacy SquireApp wording with FFTSApp, with changes to shared logic.
+- Updated help and FAQ, with changes to automated tests and documentation.
+- Updated daily tasks, with changes to shared logic.
+- Updated reminders, with changes to shared logic and automated tests.
+- Updated workshop tasks, with changes to shared logic.
+- Updated error reporting, with changes to background routes.
+- Updated customers, with changes to app screens.
+
+**COMMITS IN THIS RELEASE**
+- `fix(pdf): replace legacy SquireApp wording with FFTSApp`
+- `feat(workbooks): add accessible tap answers`
+- `fix(templates): apply FFTS green branding to document colours`
+- `feat(workbooks): support solo assessments, A&E choices and signed stops`
+- `fix(quotes): save site changes and verify contact snapshots`
+- `test(workbooks): supply NODE_ENV in availability fixtures`
+- `feat(workbooks): audit safety follow-up and stopped visits`
+- `feat(workbooks): capture independent daily site checks and crew signatures`
+- `feat(workbooks): record manual daily job results`
+- `fix(workbooks): separate survey confirmation from visit assessment`
+
 ## 1226.2.1
 
 **GIT COMMIT MESSAGE**

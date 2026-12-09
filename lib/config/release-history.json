@@ -1,5 +1,34 @@
 [
   {
+    "version": "1226.3.0",
+    "updateKind": "major",
+    "title": "Workbooks update",
+    "description": "Replace legacy SquireApp wording with FFTSApp. Add accessible tap answers. Apply FFTS green branding to document colours. Support solo assessments, A&E choices and signed stops. Save site changes and verify contact snapshots. Supply NODE_ENV in availability fixtures. Audit safety follow-up and stopped visits. Capture independent daily site checks and crew signatures. Record manual daily job results. Separate survey confirmation from visit assessment.",
+    "summary": "Replace legacy SquireApp wording with FFTSApp. Add accessible tap answers. Apply FFTS green branding to document colours. Support solo assessments, A&E choices and signed stops. Save site changes and verify contact snapshots. Supply NODE_ENV in availability fixtures. Audit safety follow-up and stopped visits. Capture independent daily site checks and crew signatures. Record manual daily job results. Separate survey confirmation from visit assessment.",
+    "details": [
+      "Save site changes and verify contact snapshots, with changes to background routes, app screens, interface components, shared logic, and automated tests.",
+      "Replace legacy SquireApp wording with FFTSApp, with changes to shared logic.",
+      "Updated help and FAQ, with changes to automated tests and documentation.",
+      "Updated daily tasks, with changes to shared logic.",
+      "Updated reminders, with changes to shared logic and automated tests.",
+      "Updated workshop tasks, with changes to shared logic.",
+      "Updated error reporting, with changes to background routes.",
+      "Updated customers, with changes to app screens."
+    ],
+    "areas": [
+      "PDF documents",
+      "Quotes",
+      "A&E choices",
+      "Signed stops. Save site changes",
+      "Stopped visits. Capture independent daily site checks"
+    ],
+    "areaKeys": [
+      "pdf-documents",
+      "quotes"
+    ],
+    "pushedAt": "2026-12-09T22:01:53.452Z"
+  },
+  {
     "version": "1226.2.1",
     "updateKind": "minor",
     "title": "Navigation improvements",

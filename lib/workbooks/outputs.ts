@@ -100,6 +100,7 @@ export const settingsSchema = z
     reports: z.array(reportSchema).min(1).max(64),
     documents: z.array(layoutSchema).length(3),
     holidays: z.array(z.iso.date()).max(366),
+    hospitals: z.array(z.string().trim().min(1).max(500).refine((value) => value.toLowerCase() !== 'other', 'Other is supplied automatically.')).max(100).refine((values) => new Set(values.map((value) => value.toLowerCase())).size === values.length, 'Enter each A&E option once.').optional(),
   })
   .strict()
   .superRefine((settings, ctx) => {
@@ -180,6 +181,7 @@ function starterRule(
   };
 }
 export const defaultSettings: PilotSettings = {
+  hospitals: [],
   rules: [
     starterRule('check', 'Resolve site check', 'Quote manager'),
     starterRule('assessment', 'Complete visit assessment', 'Visit lead', 1),
@@ -450,7 +452,7 @@ export function createSheet(run: WorkbookRun, settings: PilotSettings, audience:
   if (run.stage === 'stopped' && stopped) {
     const answers = [...textAnswer('Visit result', run.outcome), ...textAnswer('Reason work stopped', stopped.reason)];
     if (audience !== 'customer') {
-      answers.push(...textAnswer('Visit lead', stopped.lead));
+      answers.push(...textAnswer('Visit lead', stopped.lead), ...textAnswer('Office discussion', stopped.officeDiscussion));
       if (layout.signatures) answers.push(...photoAnswer('Stopped work signature', stopped.signature));
     }
     sheet.sections.push({ title: 'Work stopped / unable to proceed', answers });

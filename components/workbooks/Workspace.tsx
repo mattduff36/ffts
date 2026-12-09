@@ -308,6 +308,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
             <Fieldwork
               run={run}
               ownerId={userId}
+              hospitalOptions={data.settings.hospitals ?? []}
               readOnly={run.stage === 'complete' || run.stage === 'stopped' || (
                 run.stage === 'job-sheet' && run.assignedTo !== userId && !(data.admin && run.outcome)
               )}

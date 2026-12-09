@@ -221,6 +221,7 @@ export default function Outputs({
     const parsed = settingsSchema.safeParse({
       ...draft,
       holidays: draft.holidays.map((d) => d.trim()).filter(Boolean),
+      hospitals: (draft.hospitals ?? []).map((value) => value.trim()).filter(Boolean),
     });
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -324,13 +325,29 @@ export default function Outputs({
         <TabsList
           aria-label="Workbook outputs"
           className={
-            canManage ? 'grid h-auto w-full grid-cols-3' : 'grid h-auto w-full grid-cols-1'
+            canManage ? 'grid h-auto w-full grid-cols-2 sm:grid-cols-4' : 'grid h-auto w-full grid-cols-1'
           }
         >
           <TabsTrigger value="documents">Documents</TabsTrigger>
           {canManage && <TabsTrigger value="reports">Reports</TabsTrigger>}
           {canManage && <TabsTrigger value="rules">Rules</TabsTrigger>}
+          {canManage && <TabsTrigger value="daily">Daily checks</TabsTrigger>}
         </TabsList>
+        {canManage && (
+          <TabsContent value="daily">
+            <Card>
+              <CardHeader><CardTitle role="heading" aria-level={2}>A&E choices</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-muted-foreground">Enter one A&E option per line when the office supplies the list. Other allows a different location. Leave this empty to use free text. Saved survey and daily answers stay unchanged.</p>
+                <Labeled name="A&E options (one per line)">
+                  <textarea className={inputClass} rows={6} value={(draft.hospitals ?? []).join('\n')}
+                    onChange={(e) => change({ ...draft, hospitals: e.target.value.split('\n') })} />
+                </Labeled>
+                <SaveSettings busy={!!busy} save={save} />
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
         <TabsContent value="documents" className="space-y-4">
           <Card>
             <CardHeader>

@@ -30,9 +30,24 @@ export async function createSafetyRun(db: pg.Client, owner: string, lead: string
       _assessment: [{ ...safetyDaily, checkPPE: 'No', checkChainsaw: 'No' }] },
   };
   delete run.review;
+  delete run.visitCrew;
+  delete run.assessmentCrew;
+  const originalVisit = run.visitId;
+  run.visitId = randomUUID();
+  // One statement keeps fixture creation atomic both inside rollback tests and in browser setup.
   await db.query(
-    'INSERT INTO workbooks_pilot.runs(id,owner_id,site_id,quote_id,assigned_to,visit_id,body) VALUES($1,$2,$3,$4,$5,$6,$7)',
-    [run.id, owner, run.siteId, run.quoteId, lead, run.visitId, run]
+    `WITH visit AS (
+       INSERT INTO schedule_visits(id,job_id,sequence_number,starts_at,ends_at,notes,created_by)
+       SELECT $1,v.job_id,(SELECT max(sequence_number)+1 FROM schedule_visits WHERE job_id=v.job_id),
+         v.starts_at,v.ends_at,$2,$3 FROM schedule_visits v WHERE v.id=$4 RETURNING id,job_id
+     ), crew AS (
+       INSERT INTO schedule_employee_assignments(job_id,visit_id,work_date,profile_id,assigned_by)
+       SELECT job_id,id,$5,$6,$3 FROM visit
+     )
+     INSERT INTO workbooks_pilot.runs(id,owner_id,site_id,quote_id,assigned_to,visit_id,body)
+       SELECT $7,$3,$8,$9,$6,id,$10 FROM visit`,
+    [run.visitId, 'TESTSUITE-safety-visit:' + run.id, owner, originalVisit, run.visitDate, lead,
+      run.id, run.siteId, run.quoteId, run]
   );
   return run;
 }
@@ -57,9 +72,16 @@ export async function cleanupSafetyRuns(db: pg.Client, ids: string[]) {
     const issued = await db.query('SELECT key FROM workbooks_pilot.issued WHERE run_id=ANY($1::uuid[])', [ids]);
     const delivered = await db.query('SELECT id FROM workbooks_pilot.events WHERE run_id=ANY($1::uuid[]) AND message_id IS NOT NULL', [ids]);
     if (issued.rowCount || delivered.rowCount) throw new Error('Safety fixture has unexpected issued output or delivered messages; inspect before cleanup.');
+    const visits = (await db.query(
+      "SELECT v.id FROM schedule_visits v JOIN workbooks_pilot.runs r ON r.visit_id=v.id WHERE r.id=ANY($1::uuid[]) AND v.notes='TESTSUITE-safety-visit:'||r.id::text AND v.created_by=r.owner_id", [ids]
+    )).rows.map(row => row.id);
+    if ((await db.query('SELECT 1 FROM workbooks_pilot.runs WHERE visit_id=ANY($1::uuid[]) AND NOT(id=ANY($2::uuid[]))', [visits, ids])).rowCount)
+      throw new Error('Safety fixture visit has another workbook; inspect before cleanup.');
     await db.query('DELETE FROM workbooks_pilot.events WHERE run_id=ANY($1::uuid[])', [ids]);
     await db.query('DELETE FROM workbooks_pilot.history WHERE run_id=ANY($1::uuid[])', [ids]);
     await db.query('DELETE FROM workbooks_pilot.runs WHERE id=ANY($1::uuid[])', [ids]);
+    await db.query('DELETE FROM schedule_visits WHERE id=ANY($1::uuid[])', [visits]);
     await db.query('COMMIT');
+    console.log('Removed owned safety fixtures:', { runs: ids, visits });
   } catch (error) { await db.query('ROLLBACK'); throw error; }
 }

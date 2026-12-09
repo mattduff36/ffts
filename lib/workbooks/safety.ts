@@ -12,7 +12,7 @@ export interface SafetyNote {
   reassessment: '' | 'Yes' | 'No';
 }
 export interface SafetyEntry {
-  kind: 'failed' | 'follow-up' | 'resolved';
+  kind: 'failed' | 'follow-up' | 'resolved' | 'stopped';
   by: string;
   at: string;
   answer?: string;
@@ -46,7 +46,7 @@ export function emptySafetyNote(check: Pick<SafetyCheck, 'fieldId' | 'failure'>)
 
 /** Only the server's saved ledger is trusted. Client notes can append, never replace history. */
 export function prepareSafety(
-  run: WorkbookRun, input: WorkbookRun['answers'], assessment: AnswerRow, actor?: string
+  run: WorkbookRun, input: WorkbookRun['answers'], assessment: AnswerRow, actor?: string, stop?: AnswerRow
 ) {
   const errors: string[] = [];
   const checks: SafetyCheck[] = structuredClone(run.safetyChecks ?? []);
@@ -120,7 +120,7 @@ export function prepareSafety(
     const field = activeFields.find((f) => f.id === check.fieldId);
     const passing = !field || assessment[check.fieldId] === 'Yes' ||
       (field.options?.includes('Not in use') && assessment[check.fieldId] === 'Not in use');
-    const resolved = note.decision === 'proceed' && note.reassessment === 'Yes' && passing &&
+    const resolved = !stop && note.decision === 'proceed' && note.reassessment === 'Yes' && passing &&
       Boolean(note.controls && note.officeDiscussion && note.outcome);
     const last = check.history.at(-1);
     if (JSON.stringify(last?.note) !== JSON.stringify(note) &&
@@ -128,6 +128,19 @@ export function prepareSafety(
       check.history.push({ kind: resolved ? 'resolved' : 'follow-up', by: actor ?? '', at, note });
     }
     if (resolved) check.status = 'resolved';
+  }
+  if (stop) {
+    for (const check of checks.filter((c) => c.visitId === run.visitId && c.date === run.visitDate && c.status === 'open')) {
+      const index = notes.findIndex((note) => note.fieldId === check.fieldId && note.failure === check.failure);
+      // Retain prior advice in history, but require a new decision/reassessment after a stop.
+      // Replace the note rather than mutating the object already appended to history above.
+      if (index >= 0) notes[index] = { ...notes[index], decision: 'stop', reassessment: '' };
+      check.history.push({ kind: 'stopped', by: actor ?? '', at, note: {
+        ...emptySafetyNote(check), decision: 'stop',
+        outcome: typeof stop.reason === 'string' ? stop.reason : '',
+        officeDiscussion: typeof stop.officeDiscussion === 'string' ? stop.officeDiscussion : '',
+      } });
+    }
   }
   return { checks, notes, pending, errors };
 }

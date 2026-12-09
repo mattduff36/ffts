@@ -78,7 +78,7 @@ function forCrew(run: WorkbookRun): WorkbookRun {
 async function settings(db: FinanceDb) {
   const row = (await db.query('SELECT body,version FROM workbooks_pilot.settings WHERE id'))
     .rows[0];
-  return { settings: row?.body ?? defaultSettings, settingsVersion: row?.version ?? 0 };
+  return { settings: { ...defaultSettings, ...row?.body }, settingsVersion: row?.version ?? 0 };
 }
 async function syncActions(db: FinanceDb, run: WorkbookRun) {
   const rules = (await settings(db)).settings;
@@ -107,9 +107,23 @@ async function persist(db: FinanceDb, run: WorkbookRun, actor: Actor | null, rea
   );
   await syncActions(db, run);
 }
+async function visitCrew(db: FinanceDb, run: WorkbookRun): Promise<NonNullable<WorkbookRun['visitCrew']>> {
+  if (!run.visitId || !run.visitDate) return [];
+  return (await db.query<{ id: string; name: string }>(
+    `SELECT DISTINCT p.id,coalesce(p.full_name,'Assigned operative') AS name
+     FROM schedule_visits v JOIN schedule_employee_assignments a ON
+       (a.visit_id=v.id OR (a.visit_id IS NULL AND a.job_id=v.job_id))
+       AND a.work_date::text=$2
+     JOIN profiles p ON p.id=a.profile_id
+     WHERE v.id=$1 ORDER BY p.id`, [run.visitId, run.visitDate]
+  )).rows;
+}
+const crewIds = (crew: NonNullable<WorkbookRun['visitCrew']>) => crew.map((person) => person.id).sort();
 function requireFreshAssessment(run: WorkbookRun) {
   delete run.review;
   if (run.stage === 'job-sheet') run.stage = 'assessment';
+  delete run.assessmentCrew;
+  delete run.visitCrew;
   delete run.answers._assessment;
   delete run.answers._jobSheet;
   delete run.answers._completion;
@@ -122,11 +136,14 @@ export async function syncVisits(db: FinanceDb, actor: Actor | null) {
   const changed = await db.query(
     `SELECT r.body,coalesce(v.date,'') AS date FROM workbooks_pilot.runs r
   LEFT JOIN (${visitsSql}) v ON v.id=r.visit_id WHERE r.visit_id IS NOT NULL AND r.body->>'stage' NOT IN ('complete','stopped')
-  AND (r.assigned_to=$1 OR r.owner_id=$1 OR $2) AND (r.body->>'visitDate') IS DISTINCT FROM coalesce(v.date,'') ORDER BY r.id FOR UPDATE OF r`,
+  AND (r.assigned_to=$1 OR r.owner_id=$1 OR $2) AND ((r.body->>'visitDate') IS DISTINCT FROM coalesce(v.date,'') OR r.body ? 'assessmentCrew') ORDER BY r.id FOR UPDATE OF r`,
     [actor?.id ?? null, actor?.admin ?? true]
   );
   for (const row of changed.rows) {
     const run = row.body as WorkbookRun;
+    const crewChanged = run.assessmentCrew &&
+      JSON.stringify([...run.assessmentCrew].sort()) !== JSON.stringify(crewIds(await visitCrew(db, run)));
+    if (run.visitDate === row.date && !crewChanged) continue;
     run.visitDate = row.date;
     run.revision++;
     requireFreshAssessment(run);
@@ -134,7 +151,7 @@ export async function syncVisits(db: FinanceDb, actor: Actor | null) {
       run.visitId = '';
       run.assignedTo = '';
     }
-    await persist(db, run, actor, row.date ? 'Visit rescheduled' : 'Visit removed from board');
+    await persist(db, run, actor, row.date ? (crewChanged ? 'Visit crew changed; fresh assessment required' : 'Visit rescheduled') : 'Visit removed from board');
   }
 }
 export async function readPilot(db: FinanceDb, actor: Actor) {
@@ -157,6 +174,7 @@ export async function readPilot(db: FinanceDb, actor: Actor) {
     )
   ).rows;
   for (const run of runs) {
+    if (run.stage === 'assessment' || run.stage === 'job-sheet') run.visitCrew = await visitCrew(db, run);
     const docs = linked.filter((d) => d.id === run.id);
     run.ramsDocs = docs.filter((d) => d.doc_id).map((d) => ({ id: d.doc_id, title: d.title }));
     if (actor.manager && docs[0]) {
@@ -195,7 +213,7 @@ export async function readPilot(db: FinanceDb, actor: Actor) {
     routing: actor.manager
       ? (await db.query('SELECT label,profile_id FROM workbooks_pilot.routing')).rows
       : [],
-    ...(actor.manager ? await settings(db) : { settings: defaultSettings, settingsVersion: 0 }),
+    ...(actor.manager ? await settings(db) : { settings: { ...defaultSettings, hospitals: (await settings(db)).settings.hospitals ?? [] }, settingsVersion: 0 }),
     sites: actor.manager
       ? (await db.query(sitesSql + ' ORDER BY c.company_name,s.site_name')).rows
       : [],
@@ -391,6 +409,8 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
     };
     delete next.review;
     delete next.safetyChecks;
+    delete next.visitCrew;
+    delete next.assessmentCrew;
     await db.query(
       'INSERT INTO workbooks_pilot.runs(id,owner_id,site_id,body) VALUES($1,$2,$3,$4)',
       [next.id, actor.id, next.siteId, next]
@@ -532,6 +552,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
     const advance = b.action === 'advance' || stopping;
     if (advance && run.stage === 'assessment' && actor.id !== run.assignedTo)
       throw new PilotError('Only the assigned visit lead can submit the signed assessment.', 403);
+    run.visitCrew = await visitCrew(db, run);
     const prepared = prepareWorkbookPatch(run, b.patch as Partial<WorkbookRun>, advance, stopping, actor.id);
     if (prepared.errors.length) throw new PilotError(prepared.errors.join(' '));
     if (run.stage === 'job-sheet') {
@@ -569,6 +590,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
           ).rowCount)
       )
         throw new PilotError('Link a current booked visit before completing this stage.');
+      if (run.stage === 'assessment' && !stopping) run.assessmentCrew = crewIds(run.visitCrew ?? []);
       run.stage = stopping ? 'stopped' :
         run.stage === 'survey'
           ? 'assessment'

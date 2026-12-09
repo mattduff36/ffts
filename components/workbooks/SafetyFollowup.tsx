@@ -5,10 +5,11 @@ import type { WorkbookRun } from '@/lib/workbooks/model';
 import { currentSafety, emptySafetyNote, failedSafetyFields, type SafetyNote } from '@/lib/workbooks/safety';
 import { FieldInput, control } from './FieldInputs';
 
-export function SafetyFollowup({ run, disabled, canReassess, onChange }: {
+export function SafetyFollowup({ run, disabled, canReassess, stopping = false, onChange }: {
   run: WorkbookRun;
   disabled: boolean;
   canReassess: boolean;
+  stopping?: boolean;
   onChange: (notes: WorkbookRun['answers'][string]) => void;
 }) {
   const prefix = useId();
@@ -22,8 +23,9 @@ export function SafetyFollowup({ run, disabled, canReassess, onChange }: {
     <section aria-label="Safety follow-up" className="min-w-0 space-y-3 rounded-lg border border-amber-500/60 bg-slate-900 p-4">
       <h3 className="font-semibold text-amber-200">Safety follow-up</h3>
       <p className="text-sm text-slate-300">
-        A changed answer does not close a failed check. Record the controls, office discussion and outcome,
-        then the assigned visit lead must record a passing reassessment before normal sign-off.
+        {stopping
+          ? 'Stopped work needs a reason and signature. These checks stay open; resolve them and pass reassessment before resuming.'
+          : 'A changed answer does not close a failed check. Record the controls, office discussion and outcome, then the assigned visit lead must record a passing reassessment before normal sign-off.'}
       </p>
       {Boolean(unsaved.length || run.answers._safetyFailed?.length) && (
         <p role="status" className="text-sm text-amber-200">
@@ -46,7 +48,7 @@ export function SafetyFollowup({ run, disabled, canReassess, onChange }: {
               {check.status === 'open' ? 'Unresolved' : 'Resolved'} · {check.date.split('-').reverse().join('/')}
               {!today && ' · Previous day or visit'}
             </p>
-            {editable && (
+            {editable && !stopping && (
               <fieldset disabled={disabled} className="grid min-w-0 gap-3 md:grid-cols-2">
                 {[
                   ['controls', 'Control measures / action taken'],

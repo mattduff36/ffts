@@ -29,6 +29,7 @@ interface Props {
   focusOnOpen?: boolean;
   canSetJobResult: boolean;
   ownerId?: string;
+  hospitalOptions?: string[];
 }
 function blankRows(run: WorkbookRun) {
   const answers = { ...run.answers };
@@ -46,7 +47,7 @@ export default function Fieldwork(props: Props) {
     <Runner key={[props.run.id, props.run.stage, props.ownerId ?? 'guest'].join(':')} {...props} />
   );
 }
-function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen, canSetJobResult, ownerId }: Props) {
+function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen, canSetJobResult, ownerId, hospitalOptions = [] }: Props) {
   const frozen = readOnly || run.stage === 'complete' || run.stage === 'stopped';
   const [draft, setDraft] = useState(() => blankRows(run));
   const [pendingMedia, setPendingMedia] = useState(0);
@@ -358,6 +359,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
                         <FieldInput
                           key={field.id}
                           field={field}
+                          hospitalOptions={hospitalOptions}
                           value={row[field.id]}
                           onChange={(v) =>
                             changeRows(
@@ -413,6 +415,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
           ) : (
             <VisitWorksheet
               run={state}
+              hospitalOptions={hospitalOptions}
               disabled={frozen || saving}
               canSetJobResult={canSetJobResult}
               onChange={(patch) => edit({ ...draft, ...patch })}

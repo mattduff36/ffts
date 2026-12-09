@@ -108,6 +108,7 @@ describe('Development safety persistence and server gates', () => {
     expect(openSafety(run)).toHaveLength(0);
     expect(openSafety(run, true)).toHaveLength(2);
     expect(run.safetyChecks).toEqual(original);
+    await db.query('UPDATE schedule_employee_assignments SET profile_id=$1,work_date=$2 WHERE visit_id=$3', [other().id, run.visitDate, run.visitId]);
     await call('advance', { answers: { _assessment: [{ ...safetyDaily }] } }, other());
     expect((await read()).stage).toBe('job-sheet');
   });

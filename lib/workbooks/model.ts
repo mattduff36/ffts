@@ -32,6 +32,10 @@ export interface WorkbookRun {
   quoteRef: string;
   visitId: string;
   assignedTo: string;
+  /** Current booked operatives, loaded by the server; never accepted from a patch. */
+  visitCrew?: { id: string; name: string }[];
+  /** Assignment IDs covered by the last signed daily assessment. */
+  assessmentCrew?: string[];
   revision: number;
   createdAt: string;
   updatedAt: string;

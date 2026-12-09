@@ -29,6 +29,7 @@ interface Props {
   run: WorkbookRun;
   disabled: boolean;
   canSetJobResult: boolean;
+  hospitalOptions?: string[];
   onChange: (update: { answers: WorkbookRun['answers']; outcome: WorkbookRun['outcome'] }) => void;
 }
 function Choice({
@@ -136,7 +137,7 @@ export function SurveyEvidence({ run }: { run: WorkbookRun }) {
   );
 }
 
-export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Props) {
+export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospitalOptions = [] }: Props) {
   const assessment = run.stage === 'assessment' || run.stage === 'stopped';
   const stop = run.answers._stop?.[0] ?? {};
   const stopping = stop.requested === true || run.stage === 'stopped';
@@ -232,10 +233,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
         )}
       </div>
       <SurveyEvidence run={run} />
-      <SafetyFollowup run={run} disabled={disabled} canReassess={canSetJobResult}
-        onChange={(notes) => onChange({ answers: { ...run.answers, _safetyFollowup: notes,
-          _assessment: [clearSignatures(row)], _stop: [{ ...stop, signature: '', acknowledged: false }] }, outcome: run.outcome })} />
-      {assessment && (Boolean(currentSafety(run).length) || stopping) && (
+      {assessment && (
         <fieldset aria-label="Stopped work record" disabled={disabled} className="min-w-0 space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4">
           <label className="flex min-h-11 items-center gap-3 text-sm">
             <input type="checkbox" checked={stopping} onChange={(e) => updateStop('requested', e.target.checked)} />
@@ -248,6 +246,8 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
             {([['reason', 'Reason work stopped', 'textarea'], ['lead', 'Stopped work visit lead', 'text']] as const).map(([id, label, type]) => (
               <FieldInput key={id} field={{ id, label, type, required: true }} value={stop[id]} onChange={(v) => updateStop(id, v)} />
             ))}
+            <FieldInput field={{ id: 'stop-office', label: 'Office discussion (optional)', type: 'textarea' }}
+              value={stop.officeDiscussion} onChange={(v) => updateStop('officeDiscussion', v)} />
             <label className="flex min-h-11 items-start gap-3 text-sm">
               <input type="checkbox" className="mt-1" checked={stop.acknowledged === true}
                 onChange={(e) => updateStop('acknowledged', e.target.checked)} />
@@ -258,6 +258,9 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
           </>}
         </fieldset>
       )}
+      <SafetyFollowup run={run} disabled={disabled} canReassess={canSetJobResult} stopping={stopping}
+        onChange={(notes) => onChange({ answers: { ...run.answers, _safetyFollowup: notes,
+          _assessment: [clearSignatures(row)], _stop: [{ ...stop, signature: '', acknowledged: false }] }, outcome: run.outcome })} />
       <fieldset disabled={disabled} className="min-w-0 space-y-4">
         {assessment ? (stopping ? null : (
           <div className="space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4 sm:p-5">
@@ -286,6 +289,13 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
                 {single('wildlifeNotes', 'Wildlife observations and controls', 'textarea', true)}
               </div>
             )}
+            {run.visitCrew && (
+              <p className="rounded-md border border-slate-700 p-3 text-sm" role="status">
+                {run.visitCrew.length === 1 && run.visitCrew[0].id === run.assignedTo
+                  ? 'Working alone: ' + run.visitCrew[0].name + '. Enter 0 other operators and complete your own assessment and signature.'
+                  : 'Assigned operatives: ' + (run.visitCrew.map((person) => person.name).join(', ') || 'None — ask the office to assign this visit.')}
+              </p>
+            )}
             {dailyGroups(row).map(({ title, fields }) => (
               <fieldset key={title} className="min-w-0 space-y-4 border-t border-slate-700 pt-4">
                 <legend className="pr-3 font-semibold">{title}</legend>
@@ -293,6 +303,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
                   <FieldInput
                     key={field.id}
                     field={field}
+                    hospitalOptions={hospitalOptions}
                     value={row[field.id]}
                     onChange={(v) => setRow(field.id, v)}
                   />

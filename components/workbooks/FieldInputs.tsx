@@ -209,11 +209,36 @@ interface FieldInputProps {
   field: Field;
   value: unknown;
   onChange: (value: unknown) => void;
+  hospitalOptions?: string[];
 }
-export function FieldInput({ field, value, onChange }: FieldInputProps) {
+function HospitalInput({ field, value, onChange, options }: FieldInputProps & { options: string[] }) {
+  const id = useId();
+  const text = textValue(value);
+  const other = Boolean(text) && !options.includes(text);
+  return (
+    <div className="min-w-0 space-y-2">
+      <label className={labelClass} htmlFor={id}>{field.label}{field.required ? ' (required)' : ''}</label>
+      <select id={id} className={control} value={other ? 'Other' : text} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Choose an answer</option>
+        {options.map((option) => <option key={option}>{option}</option>)}
+        <option value="Other">Other</option>
+      </select>
+      {other && <>
+        <label className={labelClass} htmlFor={id + '-other'}>Other A&E (required)</label>
+        <Input id={id + '-other'} className="min-h-11" maxLength={8000}
+          value={text === 'Other' ? '' : text}
+          onChange={(e) => onChange(e.target.value.trim() ? e.target.value : 'Other')} />
+      </>}
+    </div>
+  );
+}
+
+export function FieldInput({ field, value, onChange, hospitalOptions }: FieldInputProps) {
   const id = useId();
   const name = field.label + (field.required ? ' (required)' : '');
   const string = textValue(value);
+  if (field.type === 'text' && hospitalOptions?.length && ['nearest-ae', 'dailyHospital'].includes(field.id))
+    return <HospitalInput field={field} value={value} onChange={onChange} options={hospitalOptions} />;
   if (field.type === 'signature')
     return <Signature field={field} value={value} onChange={onChange} />;
   if (field.type === 'photo')

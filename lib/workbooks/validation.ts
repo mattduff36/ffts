@@ -55,6 +55,10 @@ function validPhotos(v: unknown) {
     new Set(v.map((p) => p.id)).size === v.length
   );
 }
+function missingHospitalDetails(id: string, value: unknown) {
+  return ['nearest-ae', 'dailyHospital'].includes(id) &&
+    typeof value === 'string' && value.trim().toLowerCase() === 'other';
+}
 function validField(f: Field, v: unknown) {
   switch (f.type) {
     case 'photo':
@@ -172,6 +176,7 @@ function surveyAnswers(
       for (const f of section.fields) {
         if (!isVisible(f, { ...inherited, ...value })) continue;
         const answer = value[f.id];
+        if (advance && missingHospitalDetails(f.id, answer)) errors.push('Enter A&E details for Other.');
         const label =
           section.title + (section.repeatable ? ' ' + (index + 1) : '') + ' · ' + f.label;
         if (
@@ -291,6 +296,7 @@ export function prepareWorkbookPatch(
     for (const { fields } of dailyGroups(daily)) {
       for (const field of fields) {
         const value = daily[field.id];
+        if (advance && missingHospitalDetails(field.id, value)) errors.push('Enter A&E details for Other.');
         if (value === undefined || value === '') {
           if (advance) errors.push('Complete: ' + field.label);
           continue;
@@ -312,10 +318,18 @@ export function prepareWorkbookPatch(
         if (advance && value === field.stop) errors.push('Unresolved check: ' + field.label);
       }
     }
+    if (advance && run.visitCrew) {
+      if (!run.visitCrew.some((person) => person.id === run.assignedTo))
+        errors.push('Assign the visit lead to this booked visit before submitting the assessment.');
+      const others = run.visitCrew.filter((person) => person.id !== run.assignedTo).length;
+      if (typeof row.operators === 'number' && row.operators < others)
+        errors.push('Record every other assigned operative and their declaration and signature.');
+    }
     answers._assessment = [row];
     const stopInput = input._stop?.[0] ?? {};
-    const stop = checkRow(stopInput, ['reason', 'lead', 'signature', 'acknowledged'], errors);
+    const stop = checkRow(stopInput, ['reason', 'officeDiscussion', 'lead', 'signature', 'acknowledged'], errors);
     stop.requested = stopInput.requested === true;
+    if (advance && stop.requested) errors.push('Use Record unable to proceed for stopped work, or clear it before normal assessment submission.');
     answers._stop = [stop];
     if (!stop.requested) result.outcome = '';
     if (stop.requested) {
@@ -390,7 +404,7 @@ export function prepareWorkbookPatch(
   }
   if (run.stage === 'assessment' || run.stage === 'job-sheet') {
     const safety = prepareSafety(run, run.stage === 'assessment' ? input : run.answers,
-      answers._assessment?.[0] ?? {}, actor);
+      answers._assessment?.[0] ?? {}, actor, stopping ? answers._stop?.[0] : undefined);
     result.safetyChecks = safety.checks;
     answers._safetyFollowup = safety.notes.map((note) => ({ ...note }));
     answers._safetyFailed = safety.pending;
@@ -399,15 +413,7 @@ export function prepareWorkbookPatch(
     if (advance && outstanding.length)
       errors.push(...outstanding.map((check) =>
         'Resolve and pass reassessment before sign-off: ' + check.risk));
-    if (stopping) {
-      if (!outstanding.length) errors.push('No unresolved safety check remains. Use the normal job result.');
-      for (const check of outstanding) {
-        const note = safety.notes.find((n) => n.fieldId === check.fieldId && n.failure === check.failure);
-        if (!note?.controls || !note.officeDiscussion || !note.outcome ||
-            note.decision !== 'stop' || note.reassessment !== 'No')
-          errors.push('Record controls, office discussion, outcome and a failed reassessment for: ' + check.risk);
-      }
-    }
+
   }
   return { patch: result, errors };
 }

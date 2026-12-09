@@ -90,3 +90,11 @@ Scheduling smoke coverage includes the retirement of crew-offer controls. Meetin
 ## Workbooks pilot acceptance
 
 Start the verified local development app and initialise the private pilot first. Run `npx playwright test --config testsuite/config/playwright.config.ts --project workbooks-pilot` to create a synthetic four-item survey and exercise the office and assigned employee workflows. The journey leaves its quote, visit, workbook and issued attachment available for inspection, and writes screenshots to the Playwright test output directory. Then run `npm run testsuite:api -- testsuite/api/workbooks-reminders.test.ts testsuite/api/workbooks-schedule.test.ts`. Both database checks roll back their writes. The schedule check uses a completed browser fixture and skips if none exists.
+
+### Daily safety follow-up acceptance
+
+Run `npx playwright test --config testsuite/config/playwright.config.ts --project workbooks-safety --workers 1 --output testsuite/reports/safety-local/browser` and `npm run testsuite:api -- testsuite/api/workbooks-safety.test.ts testsuite/api/workbooks-schedule.test.ts` against the verified dedicated development app. A completed synthetic pilot journey is the prerequisite. No migration is required.
+
+The safety browser journey creates two uniquely named `TESTSUITE-safety-` workbooks on the existing synthetic pilot visit. It exercises device/server draft recovery, both safety outcomes, multiple failures, direct API and admin-override denials, normal job completion, keyboard submission, and desktop/mobile/short viewports. The browser fixture deletes only its exact owned workbook IDs and dependent history/events in a transaction; it leaves the source quote, visit and workbook unchanged. Unexpected issued outputs or delivered messages block cleanup. If interrupted, inspect the exact IDs reported by the failed test and use `cleanupSafetyRuns` from `testsuite/helpers/workbook-safety.ts` after confirming ownership. Do not broadly delete fixtures by prefix. API checks roll back all writes and cover reassignment, new visits and rescheduled-day independence.
+
+Screenshots and browser results are under ignored `testsuite/reports/safety-local/browser/`. Focused unit coverage is `tests/unit/workbooks-safety.test.ts`, alongside the existing fieldwork and workbook-output tests.

@@ -1,3 +1,4 @@
+import { prepareSafety, openSafety } from './safety';
 import { dailyGroups } from '@/lib/workbooks/daily';
 import type { WorkbookRun } from './model';
 import { incompleteJob, isJobResult, readyToInvoice } from './job-results';
@@ -223,9 +224,14 @@ function checkRow(input: unknown, fields: string[], errors: string[]): AnswerRow
 export function prepareWorkbookPatch(
   run: WorkbookRun,
   patch: Partial<WorkbookRun>,
-  advance: boolean
+  advance: boolean,
+  stopping = false,
+  actor?: string
 ): { patch: Partial<WorkbookRun>; errors: string[] } {
   const errors: string[] = [];
+  if (stopping && run.stage !== 'assessment')
+    return { patch: {}, errors: ['Record stopped work from the visit assessment.'] };
+  if (stopping) advance = false;
   const input = patch.answers ?? run.answers;
   if (!input || typeof input !== 'object' || Array.isArray(input))
     return { patch: {}, errors: ['Invalid workbook answers.'] };
@@ -307,6 +313,22 @@ export function prepareWorkbookPatch(
       }
     }
     answers._assessment = [row];
+    const stopInput = input._stop?.[0] ?? {};
+    const stop = checkRow(stopInput, ['reason', 'lead', 'signature', 'acknowledged'], errors);
+    stop.requested = stopInput.requested === true;
+    answers._stop = [stop];
+    if (!stop.requested) result.outcome = '';
+    if (stop.requested) {
+      if (patch.outcome && patch.outcome !== incompleteJob)
+        errors.push('Unsafe work can only be recorded as Job incomplete.');
+      result.outcome = patch.outcome ?? run.outcome;
+    }
+    if (stopping) {
+      if (patch.outcome !== incompleteJob) errors.push('Choose Job incomplete for stopped work.');
+      if (!present(stop.reason) || !present(stop.lead) || !stop.signature || stop.acknowledged !== true)
+        errors.push('Record why work stopped, the visit lead, acknowledgement and signature.');
+      result.outcome = incompleteJob;
+    }
   } else if (run.stage === 'job-sheet') {
     const row = checkRow(
       input._jobSheet?.[0],
@@ -363,8 +385,29 @@ export function prepareWorkbookPatch(
         errors.push('The job has unfinished items. Choose a partial or return outcome.');
       return { ...item, ...checked };
     });
-  } else if (run.stage === 'complete') {
+  } else if (run.stage === 'complete' || run.stage === 'stopped') {
     errors.push('This issued job sheet is read-only.');
+  }
+  if (run.stage === 'assessment' || run.stage === 'job-sheet') {
+    const safety = prepareSafety(run, run.stage === 'assessment' ? input : run.answers,
+      answers._assessment?.[0] ?? {}, actor);
+    result.safetyChecks = safety.checks;
+    answers._safetyFollowup = safety.notes.map((note) => ({ ...note }));
+    answers._safetyFailed = safety.pending;
+    errors.push(...safety.errors);
+    const outstanding = openSafety({ ...run, safetyChecks: safety.checks });
+    if (advance && outstanding.length)
+      errors.push(...outstanding.map((check) =>
+        'Resolve and pass reassessment before sign-off: ' + check.risk));
+    if (stopping) {
+      if (!outstanding.length) errors.push('No unresolved safety check remains. Use the normal job result.');
+      for (const check of outstanding) {
+        const note = safety.notes.find((n) => n.fieldId === check.fieldId && n.failure === check.failure);
+        if (!note?.controls || !note.officeDiscussion || !note.outcome ||
+            note.decision !== 'stop' || note.reassessment !== 'No')
+          errors.push('Record controls, office discussion, outcome and a failed reassessment for: ' + check.risk);
+      }
+    }
   }
   return { patch: result, errors };
 }

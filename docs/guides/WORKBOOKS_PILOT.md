@@ -38,3 +38,13 @@ Use the existing development tunnel, development credentials and local FFTS serv
 ## Pending decisions for Joe
 
 Confirm the wording and permitted answers for access, wildlife and other site risks, who must review an assessment or changed conditions, what counts as customer sign-off, and which fields and photos can appear on each report. Confirm reminder recipients, lead times and non-working dates, and whether crews need to start work offline on a shared device. Templates, field audiences, document layouts, routing and reminder rules have editable pilot defaults. The pilot uses browser draft recovery; fully offline working, real-device camera acceptance and external delivery remain outside the verified pilot.
+
+## Daily safety follow-up
+
+Failed daily checks are retained against their visit, date and risk in the existing workbook JSON and revision history. The server appends the original failure, controls, office discussion, outcome, authenticated responsible user and timestamp; clients cannot replace that history. Changed answers, hidden conditional questions, refreshes, reassignment and result overrides cannot dismiss a saved unresolved check. The assigned visit lead records a documented passing reassessment for each current-day failure before normal sign-off. A repeated failure requires a fresh resolution. Earlier-day failures remain visible without supplying answers or approvals for a new day.
+
+Safety actions are derived from these records for the crew and existing office/owner permissions. They appear in Follow-ups and Open site checks, cannot be dismissed with the generic Resolve action, and do not create notification events or bookings. Internal and crew outputs include the safety audit; customer output excludes the discussion and risk history.
+
+If work remains unsafe, the assigned lead can select Job incomplete and record a separate signed stopped-work record with reasons and each check's controls, office discussion and unsuccessful reassessment. The visit reads Unable to proceed, retains its open checks, and cannot be overridden to a completion or invoice-ready result. An office correction with a reason reopens the assessment; the safety gate still applies and the last signed Job incomplete result remains linked until a new result is signed. Existing manual admin reminders remain available. No invoice, notification or return booking is created by the stopped-work outcome.
+
+The free-text controls, office advice and outcome remain editable drafts until recorded. This implementation does not decide lone-working policy, final declaration wording, A&E choices or who must approve office escalation; those remain with Joe. No schema migration is needed.

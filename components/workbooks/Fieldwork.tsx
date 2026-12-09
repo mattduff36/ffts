@@ -24,6 +24,7 @@ interface Props {
   run: WorkbookRun;
   onSave: (patch: Partial<WorkbookRun>) => Promise<void>;
   onAdvance: (patch: Partial<WorkbookRun>) => Promise<void>;
+  onStop: (patch: Partial<WorkbookRun>) => Promise<void>;
   readOnly?: boolean;
   focusOnOpen?: boolean;
   canSetJobResult: boolean;
@@ -45,8 +46,8 @@ export default function Fieldwork(props: Props) {
     <Runner key={[props.run.id, props.run.stage, props.ownerId ?? 'guest'].join(':')} {...props} />
   );
 }
-function Runner({ run, onSave, onAdvance, readOnly = false, focusOnOpen, canSetJobResult, ownerId }: Props) {
-  const frozen = readOnly || run.stage === 'complete';
+function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen, canSetJobResult, ownerId }: Props) {
+  const frozen = readOnly || run.stage === 'complete' || run.stage === 'stopped';
   const [draft, setDraft] = useState(() => blankRows(run));
   const [pendingMedia, setPendingMedia] = useState(0);
   const [dirty, setDirty] = useState(false),
@@ -69,7 +70,7 @@ function Runner({ run, onSave, onAdvance, readOnly = false, focusOnOpen, canSetJ
       ? ['ffts-workbooks', ownerId, run.id, run.stage, run.template.version].join(':')
       : '';
   const enteredRun = useRef(run);
-  const token = (r: WorkbookRun) => JSON.stringify([r.stage, r.answers, r.outcome]);
+  const token = (r: WorkbookRun) => JSON.stringify([r.stage, r.answers, r.outcome, r.safetyChecks]);
   const baseline = useRef(token(run));
   const busy = useRef(false);
   const [online, setOnline] = useState(true);
@@ -173,7 +174,8 @@ function Runner({ run, onSave, onAdvance, readOnly = false, focusOnOpen, canSetJ
   }
   async function persist(advance: boolean) {
     if (busy.current || frozen || pendingMedia > 0) return;
-    const result = prepareWorkbookPatch(run, draft, advance);
+    const stopping = advance && run.stage === 'assessment' && draft.answers._stop?.[0]?.requested === true;
+    const result = prepareWorkbookPatch(run, draft, advance, stopping);
     if (result.errors.length) {
       showErrors(result.errors);
       return;
@@ -189,14 +191,14 @@ function Runner({ run, onSave, onAdvance, readOnly = false, focusOnOpen, canSetJ
     setErrors([]);
     try {
       await queue.current.catch(() => {});
-      await (advance ? onAdvance : onSave)(result.patch);
+      await (stopping ? onStop : advance ? onAdvance : onSave)(result.patch);
       setDirty(false);
       setRecovery(null);
       const saved = { ...run, ...result.patch };
       baseline.current = token(saved);
       if (storageKey) await deleteWorkshopDraft(storageKey).catch(() => {});
       setDraft(blankRows(saved));
-      setStatus(advance ? 'Stage submitted.' : 'Saved to FFTS.');
+      setStatus(stopping ? 'Stopped work recorded.' : advance ? 'Stage submitted.' : 'Saved to FFTS.');
     } catch (e) {
       showErrors([
         e instanceof Error
@@ -218,7 +220,7 @@ function Runner({ run, onSave, onAdvance, readOnly = false, focusOnOpen, canSetJ
     run.stage === 'survey'
       ? 'Submit survey'
       : run.stage === 'assessment'
-        ? 'Submit assessment'
+        ? (draft.answers._stop?.[0]?.requested === true ? 'Record unable to proceed' : 'Submit assessment')
         : 'Issue job sheet';
   return (
     <MediaPendingContext.Provider value={(delta) => setPendingMedia((n) => Math.max(0, n + delta))}>

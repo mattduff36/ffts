@@ -1,5 +1,7 @@
 'use client';
 
+import { SafetyFollowup } from './SafetyFollowup';
+import { currentSafety, failedSafetyFields } from '@/lib/workbooks/safety';
 import { dailyGroups, leadDeclaration } from '@/lib/workbooks/daily';
 import { useId } from 'react';
 import { CalendarDays, FileCheck2 } from 'lucide-react';
@@ -135,7 +137,21 @@ export function SurveyEvidence({ run }: { run: WorkbookRun }) {
 }
 
 export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Props) {
-  const assessment = run.stage === 'assessment';
+  const assessment = run.stage === 'assessment' || run.stage === 'stopped';
+  const stop = run.answers._stop?.[0] ?? {};
+  const stopping = stop.requested === true || run.stage === 'stopped';
+  function clearSignatures(value: AnswerRow) {
+    const next = { ...value };
+    for (const id of Object.keys(next))
+      if (id === 'signature' || id === 'acknowledged' || /^operator(Ack|Sign)/.test(id)) delete next[id];
+    return next;
+  }
+  function updateStop(id: string, value: unknown) {
+    const next = { ...stop, [id]: value };
+    if (id !== 'signature') delete next.signature;
+    if (!['signature', 'acknowledged'].includes(id)) delete next.acknowledged;
+    onChange({ answers: { ...run.answers, _stop: [next] }, outcome: id === 'requested' ? '' : run.outcome });
+  }
   const key = assessment ? '_assessment' : '_jobSheet';
   const row = run.answers[key]?.[0] ?? {};
   const setRow = (id: string, value: unknown) => {
@@ -157,7 +173,16 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
         }
       }
     }
-    onChange({ answers: { ...run.answers, [key]: [next] }, outcome: run.outcome });
+    const pending = [...(run.answers._safetyFailed ?? [])];
+    if (assessment) {
+      for (const field of failedSafetyFields(next)) {
+        if (!pending.some((p) => p.fieldId === field.id)) pending.push({
+          fieldId: field.id,
+          afterFailure: currentSafety(run).find((c) => c.fieldId === field.id)?.failure ?? 0,
+        });
+      }
+    }
+    onChange({ answers: { ...run.answers, [key]: [next], _safetyFailed: pending }, outcome: run.outcome });
   };
   const single = (
     id: string,
@@ -195,7 +220,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
     <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">
-          {assessment ? 'Day-of-work assessment' : 'Job sheet'}
+          {run.stage === 'stopped' ? 'Work stopped / unable to proceed' : assessment ? 'Day-of-work assessment' : 'Job sheet'}
         </h2>
         {run.visitDate && (
           <p className="inline-flex items-center gap-2 text-sm text-slate-300">
@@ -207,8 +232,34 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
         )}
       </div>
       <SurveyEvidence run={run} />
+      <SafetyFollowup run={run} disabled={disabled} canReassess={canSetJobResult}
+        onChange={(notes) => onChange({ answers: { ...run.answers, _safetyFollowup: notes,
+          _assessment: [clearSignatures(row)], _stop: [{ ...stop, signature: '', acknowledged: false }] }, outcome: run.outcome })} />
+      {assessment && (Boolean(currentSafety(run).length) || stopping) && (
+        <fieldset aria-label="Stopped work record" disabled={disabled} className="min-w-0 space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4">
+          <label className="flex min-h-11 items-center gap-3 text-sm">
+            <input type="checkbox" checked={stopping} onChange={(e) => updateStop('requested', e.target.checked)} />
+            Record work stopped / unable to proceed
+          </label>
+          {stopping && <>
+            <p className="text-sm text-amber-200">This records an incomplete visit. It does not sign off safe work or mark the job ready to invoice.</p>
+            <Choice label="Stopped work job result (required)" value={run.outcome} options={[incompleteJob]}
+              disabled={!canSetJobResult} onChange={(outcome) => onChange({ answers: { ...run.answers, _stop: [{ ...stop, signature: '', acknowledged: false }] }, outcome })} />
+            {([['reason', 'Reason work stopped', 'textarea'], ['lead', 'Stopped work visit lead', 'text']] as const).map(([id, label, type]) => (
+              <FieldInput key={id} field={{ id, label, type, required: true }} value={stop[id]} onChange={(v) => updateStop(id, v)} />
+            ))}
+            <label className="flex min-h-11 items-start gap-3 text-sm">
+              <input type="checkbox" className="mt-1" checked={stop.acknowledged === true}
+                onChange={(e) => updateStop('acknowledged', e.target.checked)} />
+              I confirm this records the work stopping and the reasons above.
+            </label>
+            <FieldInput field={{ id: 'stop-signature', label: 'Stopped work signature', type: 'signature', required: true }}
+              value={stop.signature} onChange={(v) => updateStop('signature', v)} />
+          </>}
+        </fieldset>
+      )}
       <fieldset disabled={disabled} className="min-w-0 space-y-4">
-        {assessment ? (
+        {assessment ? (stopping ? null : (
           <div className="space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4 sm:p-5">
             {single('conditions', 'Current site conditions', 'textarea', true)}
             <Choice
@@ -265,7 +316,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Pro
             </label>
             {single('signature', 'Visit lead signature', 'signature', true)}
           </div>
-        ) : (
+        )) : (
           <>
             {items.length > 0 && (
               <section className="space-y-3" aria-label="Work item results">

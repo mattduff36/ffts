@@ -38,6 +38,7 @@ export default defineConfig({
     navigationTimeout: 15_000,
   },
   projects: [
+    { name: 'workbooks-safety', testMatch: /workbooks-safety\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
     {
       name: 'workbooks-pilot',
       testMatch: /workbooks-pilot\.spec\.ts/,
@@ -98,6 +99,7 @@ export default defineConfig({
       name: 'admin-tests',
       dependencies: ['setup'],
       testIgnore: [
+        /workbooks-safety\.spec\.ts/,
         /workbooks-pilot\.spec\.ts/,
         /auth\.setup\.ts/,
         /auth\.spec\.ts/,

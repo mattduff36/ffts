@@ -12,7 +12,8 @@ import type { WorkbookRun, SiteChoice, PilotEvent } from '@/lib/workbooks/model'
 import { completionItems, prepareWorkbookPatch } from '@/lib/workbooks/validation';
 import { calculateQuoteTotals } from '@/lib/utils/quote-workflow';
 import { activeAnswers, joeTemplate } from '@/lib/workbooks/template';
-import { isJobResult } from '@/lib/workbooks/job-results';
+import { isJobResult, incompleteJob } from '@/lib/workbooks/job-results';
+import { openSafety, failedSafetyFields } from '@/lib/workbooks/safety';
 
 const sitesSql = `SELECT s.id,s.customer_id,s.site_name,c.company_name AS customer,
   coalesce(nullif(s.primary_contact_name,''),c.contact_name,'') AS contact,
@@ -60,7 +61,7 @@ function forCrew(run: WorkbookRun): WorkbookRun {
       if (!section.repeatable) inherited = effective;
     }
   }
-  for (const key of ['_assessment', '_jobSheet'])
+  for (const key of ['_assessment', '_jobSheet', '_stop', '_safetyFollowup', '_safetyFailed'])
     if (run.answers[key]) answers[key] = run.answers[key];
   if (run.answers._completion) {
     const visible = completionItems({ template: { ...run.template, sections }, answers });
@@ -112,12 +113,15 @@ function requireFreshAssessment(run: WorkbookRun) {
   delete run.answers._assessment;
   delete run.answers._jobSheet;
   delete run.answers._completion;
+  delete run.answers._safetyFollowup;
+  delete run.answers._safetyFailed;
+  delete run.answers._stop;
   run.outcome = '';
 }
 export async function syncVisits(db: FinanceDb, actor: Actor | null) {
   const changed = await db.query(
     `SELECT r.body,coalesce(v.date,'') AS date FROM workbooks_pilot.runs r
-  LEFT JOIN (${visitsSql}) v ON v.id=r.visit_id WHERE r.visit_id IS NOT NULL AND r.body->>'stage'<>'complete'
+  LEFT JOIN (${visitsSql}) v ON v.id=r.visit_id WHERE r.visit_id IS NOT NULL AND r.body->>'stage' NOT IN ('complete','stopped')
   AND (r.assigned_to=$1 OR r.owner_id=$1 OR $2) AND (r.body->>'visitDate') IS DISTINCT FROM coalesce(v.date,'') ORDER BY r.id FOR UPDATE OF r`,
     [actor?.id ?? null, actor?.admin ?? true]
   );
@@ -167,6 +171,14 @@ export async function readPilot(db: FinanceDb, actor: Actor) {
       [actor.id, actor.admin, actor.manager]
     )
   ).rows as PilotEvent[];
+  // Derived actions cannot be dismissed or delivered as notifications.
+  for (const run of runs as WorkbookRun[]) {
+    for (const check of openSafety(run, true)) {
+      const key = ['safety', run.id, check.visitId, check.date, check.fieldId].join(':');
+      events.push({ id: key, key, runId: run.id, title: check.risk + ' · ' + check.date,
+        recipient: 'Crew and office', due: check.date, status: 'open' });
+    }
+  }
   const issued = actor.manager
     ? (
         await db.query(
@@ -310,18 +322,21 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
     )
   ).rows[0];
   if (!row) throw new PilotError('Workbook unavailable.', 404);
-  if (!actor.admin && actor.id !== row.owner_id && !['save', 'advance'].includes(String(b.action)))
+  if (!actor.admin && actor.id !== row.owner_id && !['save', 'advance', 'stop'].includes(String(b.action)))
     throw new PilotError('Only the workbook owner may manage this visit.', 403);
   const run: WorkbookRun = row.body;
   if (b.revision !== run.revision)
     throw new PilotError('This workbook has changed. Reload it before saving your edits.', 409);
   if (b.action === 'job-result-override' || b.action === 'job-result-reminder') {
     if (!actor.admin) throw new PilotError('Administrator access required.', 403);
-    if (run.stage !== 'complete' || !run.visitId)
+    if (!['complete', 'stopped'].includes(run.stage) || !run.visitId)
       throw new PilotError('Choose an issued daily job sheet.');
     if (b.action === 'job-result-override') {
       if (!isJobResult(b.result)) throw new PilotError('Choose a listed job result.');
       const reason = label(b.reason);
+      if ((run.stage === 'stopped' || openSafety(run).length ||
+          failedSafetyFields(run.answers._assessment?.[0] ?? {}).length) && b.result !== incompleteJob)
+        throw new PilotError('Unresolved safety checks cannot be overridden to a completion result.');
       if (run.outcome === b.result) return { id: run.id };
       run.outcome = b.result;
       run.revision++;
@@ -375,6 +390,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
       answers: Object.fromEntries(Object.entries(run.answers).filter(([k]) => !k.startsWith('_'))),
     };
     delete next.review;
+    delete next.safetyChecks;
     await db.query(
       'INSERT INTO workbooks_pilot.runs(id,owner_id,site_id,body) VALUES($1,$2,$3,$4)',
       [next.id, actor.id, next.siteId, next]
@@ -397,10 +413,14 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
   }
   if (b.action === 'amend') {
     managerOnly(actor);
-    if (run.stage !== 'complete')
-      throw new PilotError('Only an issued job sheet can be corrected.');
+    if (!['complete', 'stopped'].includes(run.stage))
+      throw new PilotError('Only an issued job sheet or stopped visit can be corrected.');
     const reason = label(b.reason);
-    run.stage = 'job-sheet';
+    if (run.stage === 'stopped') {
+      run.stage = 'assessment';
+      run.outcome = '';
+      delete run.answers._stop;
+    } else run.stage = 'job-sheet';
     run.revision++;
     await persist(db, run, actor, 'Correction: ' + reason);
     return { id: run.id };
@@ -461,7 +481,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
     run.quoteMapped = true;
   } else if (b.action === 'assign') {
     managerOnly(actor);
-    if (run.stage === 'complete') throw new PilotError('This job sheet has already been issued.');
+    if (['complete', 'stopped'].includes(run.stage)) throw new PilotError('Open a correction before changing this recorded visit.');
     const visit = (
       await db.query(visitsSql + ' AND v.id=$1 AND q.id=$2 AND q.customer_site_id=$3', [
         identifier(b.visitId),
@@ -503,15 +523,16 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
     run.quoteId = quote.id;
     run.quoteRef = quote.quote_reference;
     run.quoteMapped = true;
-  } else if (b.action === 'save' || b.action === 'advance') {
-    if (run.stage === 'complete' || (!actor.manager && run.stage === 'survey'))
+  } else if (b.action === 'save' || b.action === 'advance' || b.action === 'stop') {
+    if (['complete', 'stopped'].includes(run.stage) || (!actor.manager && run.stage === 'survey'))
       throw new PilotError('This stage is read-only.', 403);
     if (!b.patch || typeof b.patch !== 'object' || Array.isArray(b.patch))
       throw new PilotError('Invalid work details.');
-    const advance = b.action === 'advance';
+    const stopping = b.action === 'stop';
+    const advance = b.action === 'advance' || stopping;
     if (advance && run.stage === 'assessment' && actor.id !== run.assignedTo)
       throw new PilotError('Only the assigned visit lead can submit the signed assessment.', 403);
-    const prepared = prepareWorkbookPatch(run, b.patch as Partial<WorkbookRun>, advance);
+    const prepared = prepareWorkbookPatch(run, b.patch as Partial<WorkbookRun>, advance, stopping, actor.id);
     if (prepared.errors.length) throw new PilotError(prepared.errors.join(' '));
     if (run.stage === 'job-sheet') {
       const changesResult = prepared.patch.outcome !== run.outcome;
@@ -520,7 +541,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
         throw new PilotError('Only the assigned visit lead can record the job result.', 403);
       }
     }
-    if (run.stage === 'assessment' && run.reviewRequired) {
+    if (run.stage === 'assessment' && run.reviewRequired && !stopping) {
       if (
         JSON.stringify(prepared.patch.answers?._assessment) !==
         JSON.stringify(run.answers._assessment)
@@ -532,6 +553,8 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
         );
     }
     if (prepared.patch.answers) run.answers = { ...run.answers, ...prepared.patch.answers };
+    if (prepared.patch.safetyChecks) run.safetyChecks = prepared.patch.safetyChecks;
+    run.answers._safetyFailed = [];
     if (prepared.patch.outcome !== undefined) run.outcome = prepared.patch.outcome;
     if (advance) {
       if (
@@ -546,7 +569,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
           ).rowCount)
       )
         throw new PilotError('Link a current booked visit before completing this stage.');
-      run.stage =
+      run.stage = stopping ? 'stopped' :
         run.stage === 'survey'
           ? 'assessment'
           : run.stage === 'assessment'

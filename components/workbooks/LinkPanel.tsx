@@ -76,7 +76,7 @@ export function LinkPanel({
             Review survey items for draft
           </Button>
         )}
-        {run.quoteId && run.stage !== 'complete' && (
+        {run.quoteId && !['complete', 'stopped'].includes(run.stage) && (
           <Button variant="outline" onClick={() => setMode(mode === 'visit' ? '' : 'visit')}>
             {run.visitId ? 'Manage visit pack' : 'Assign visit pack'}
           </Button>

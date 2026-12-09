@@ -9,7 +9,8 @@ import { AppPageShell, AppPageHeader } from '@/components/layout/AppPageShell';
 import { Library, command } from './Library';
 import { LinkPanel, box, type Person } from './LinkPanel';
 import { stageNames, type PilotSettings } from '@/lib/workbooks/outputs';
-import { isJobResult, jobResults } from '@/lib/workbooks/job-results';
+import { openSafety } from '@/lib/workbooks/safety';
+import { isJobResult, jobResults, incompleteJob } from '@/lib/workbooks/job-results';
 import type { WorkbookRun, SiteChoice, VisitChoice, PilotEvent } from '@/lib/workbooks/model';
 import type { WorkbookTemplate } from '@/lib/workbooks/template';
 const Outputs = dynamic(() => import('./Outputs'), {
@@ -195,7 +196,11 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                     {e.recipient} · {e.due || 'On submission'} · {e.status}
                   </p>
                 </div>
-                {e.status === 'open' && (
+                {e.key.startsWith('safety:') ? (
+                  <Button variant="outline" onClick={() => { setSelected(e.runId); setTab('work'); }}>
+                    Open safety follow-up
+                  </Button>
+                ) : e.status === 'open' && (
                   <Button
                     variant="outline"
                     disabled={busy}
@@ -231,6 +236,11 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
               {run.visitDate && <span> · Work date {run.visitDate.split('-').reverse().join('/')}</span>}
             </p>
           </header>
+          {Boolean(openSafety(run, true).length) && (
+            <p role="status" className="rounded-lg border border-amber-500/60 p-3 text-sm text-amber-200">
+              {openSafety(run, true).length} unresolved safety check(s). See Safety follow-up in the visit assessment.
+            </p>
+          )}
           {showHandover && (
             <section className="space-y-2 rounded-lg border border-slate-700 p-4">
               <h3 className="font-semibold" ref={focusHandover} tabIndex={-1}>
@@ -298,13 +308,14 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
             <Fieldwork
               run={run}
               ownerId={userId}
-              readOnly={run.stage === 'complete' || (
+              readOnly={run.stage === 'complete' || run.stage === 'stopped' || (
                 run.stage === 'job-sheet' && run.assignedTo !== userId && !(data.admin && run.outcome)
               )}
               focusOnOpen={run.stage === 'assessment'}
               canSetJobResult={run.assignedTo === userId}
               onSave={(patch) => mutate({ action: 'save', patch })}
               onAdvance={(patch) => mutate({ action: 'advance', patch })}
+              onStop={(patch) => mutate({ action: 'stop', patch })}
             />
           )}
           {manager && run.stage !== 'survey' && run.quoteId && run.visitId &&
@@ -350,7 +361,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
               </Button>
             </details>
           )}
-          {data.admin && run.stage === 'complete' && run.visitId && (
+          {data.admin && ['complete', 'stopped'].includes(run.stage) && run.visitId && (
             <details className="space-y-4 rounded-lg border border-slate-700 p-3">
               <summary>Admin job result and reminder</summary>
               <form key={run.id + ':' + run.revision} className="space-y-2" onSubmit={(e) => {
@@ -371,7 +382,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                     defaultValue={isJobResult(run.outcome) ? run.outcome : ''}
                   >
                     <option value="">Choose a result</option>
-                    {jobResults.map((result) => <option key={result}>{result}</option>)}
+                    {(run.stage === 'stopped' || openSafety(run).length ? [incompleteJob] : jobResults).map((result) => <option key={result}>{result}</option>)}
                   </select>
                 </label>
                 <label className="block">
@@ -396,9 +407,9 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
               </form>
             </details>
           )}
-          {run.stage === 'complete' && manager && (
+          {['complete', 'stopped'].includes(run.stage) && manager && (
             <details className="rounded-lg border border-slate-700 p-3">
-              <summary>Correct issued job sheet</summary>
+              <summary>{run.stage === 'stopped' ? 'Reopen stopped assessment' : 'Correct issued job sheet'}</summary>
               <label>
                 Reason for correction
                 <input className={box} value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -412,7 +423,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
               </Button>
             </details>
           )}
-          {run.stage === 'complete' && (
+          {['complete', 'stopped'].includes(run.stage) && (
             <Button className={schedulingControlStyles.primary} onClick={() => setTab('reports')}>
               View job sheet and reports
             </Button>

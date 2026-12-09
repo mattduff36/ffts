@@ -1,3 +1,4 @@
+import { openSafety } from './safety';
 import { dailyGroups, leadDeclaration } from '@/lib/workbooks/daily';
 import { z } from 'zod';
 import type { PilotEvent, WorkbookRun } from './model';
@@ -34,6 +35,7 @@ export const stageNames = {
   assessment: 'Visit assessment',
   'job-sheet': 'Job sheet',
   complete: 'Complete',
+  stopped: 'Unable to proceed',
 } as const;
 const shortText = z.string().trim().min(1).max(160);
 const keySchema = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
@@ -291,7 +293,11 @@ export function findings(
     );
   if (run.stage === 'survey' && ['check', 'hire'].includes(trigger)) return [];
   if (['assessment', 'hire'].includes(trigger) && run.stage === 'complete') return [];
-  return activeFields(run).flatMap(({ section, row, index, field, value }) => {
+  const safety = trigger === 'check' ? openSafety(run, true).map((c) => ({
+    key: ['safety', c.visitId, c.date, c.fieldId].join('/'),
+    detail: c.risk + ' · unresolved · ' + c.date,
+  })) : [];
+  return [...safety, ...activeFields(run).flatMap(({ section, row, index, field, value }) => {
     let match = false;
     if (trigger === 'answer') match = field.id === fieldId && matchesAnswer(value, answer);
     if (trigger === 'check') match = matchesAnswer(value, 'Check required');
@@ -304,7 +310,7 @@ export function findings(
     return [
       { key: [section.id, rowKey, field.id].join('/'), detail: field.label + ' · ' + detail },
     ];
-  });
+  })];
 }
 function defaultAction(trigger: Rule['trigger']): RuleEffect {
   if (trigger === 'revisit') return 'flag-revisit';
@@ -330,10 +336,11 @@ export function applicableActions(run: WorkbookRun, settings: PilotSettings): Se
   );
 }
 export function evaluateRules(run: WorkbookRun, settings: PilotSettings): RuleAction[] {
+  if (run.stage === 'stopped') return [];
   return settings.rules
     .filter((rule) => rule.enabled)
     .flatMap((rule) =>
-      findings(run, rule.trigger, rule.fieldId, rule.answer).map((hit) => ({
+      findings(run, rule.trigger, rule.fieldId, rule.answer).filter((hit) => !hit.key.startsWith('safety/')).map((hit) => ({
         key: [run.id, rule.id, hit.key].join(':'),
         title: rule.name + ' · ' + hit.detail,
         recipient: rule.recipient,
@@ -420,6 +427,34 @@ export function createSheet(run: WorkbookRun, settings: PilotSettings, audience:
       answers.push(...photoAnswer('Visit lead signature', assessment.signature));
     if (answers.length) sheet.sections.push({ title: 'Visit assessment', answers });
   }
+  if (audience !== 'customer') {
+    for (const check of run.safetyChecks ?? []) {
+      sheet.sections.push({ title: 'Safety follow-up · ' + check.date + ' · ' + check.risk,
+        answers: [
+          ...textAnswer('Visit', check.visitId),
+          ...textAnswer('Status', check.status),
+          ...check.history.flatMap((event) => [
+            ...textAnswer('Record', event.kind + ' · ' + event.at + ' · ' + event.by),
+            ...textAnswer('Original failed answer', event.answer),
+            ...Object.entries(event.context ?? {}).flatMap(([key, value]) => textAnswer(key, value)),
+            ...textAnswer('Control measures', event.note?.controls),
+            ...textAnswer('Office discussion', event.note?.officeDiscussion),
+            ...textAnswer('Outcome and next steps', event.note?.outcome),
+            ...textAnswer('Decision', event.note?.decision),
+            ...textAnswer('Reassessment passed', event.note?.reassessment),
+          ]),
+        ] });
+    }
+  }
+  const stopped = run.answers._stop?.[0];
+  if (run.stage === 'stopped' && stopped) {
+    const answers = [...textAnswer('Visit result', run.outcome), ...textAnswer('Reason work stopped', stopped.reason)];
+    if (audience !== 'customer') {
+      answers.push(...textAnswer('Visit lead', stopped.lead));
+      if (layout.signatures) answers.push(...photoAnswer('Stopped work signature', stopped.signature));
+    }
+    sheet.sections.push({ title: 'Work stopped / unable to proceed', answers });
+  }
   const completed = run.answers._jobSheet?.[0];
   if (completed) {
     const answers = [
@@ -498,6 +533,7 @@ export function reportRows(
       const filter = trigger[report.filter];
       const items = filter
         ? findings(run, filter).filter((hit) => {
+            if (hit.key.startsWith('safety/')) return true;
             const matching = rules.filter((rule) => rule.trigger === filter && rule.enabled);
             return (
               !matching.length ||

@@ -1,6 +1,7 @@
+import type { SafetyCheck } from './safety';
 import type { WorkbookTemplate } from './template';
 
-export type Stage = 'survey' | 'assessment' | 'job-sheet' | 'complete';
+export type Stage = 'survey' | 'assessment' | 'job-sheet' | 'complete' | 'stopped';
 export interface WorkbookRun {
   id: string;
   title: string;
@@ -23,6 +24,7 @@ export interface WorkbookRun {
     requester_id: string | null;
   };
   ramsDocs?: { id: string; title: string }[];
+  safetyChecks?: SafetyCheck[];
   reviewRequired?: boolean;
   review?: { by: string; at: string };
   priorRunId?: string;

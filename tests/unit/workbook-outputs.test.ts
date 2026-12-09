@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkbookRun } from '@/lib/workbooks/model';
 import { joeTemplate } from '@/lib/workbooks/template';
+import { jobResults } from '@/lib/workbooks/job-results';
 import {
   applicableActions,
   createSheet,
@@ -48,6 +49,13 @@ function pilot(): WorkbookRun {
 }
 
 describe('workbook rules', () => {
+  it('does not turn a manually recorded job result into a reminder or scheduling action', () => {
+    for (const outcome of jobResults) {
+      const workbook = { ...pilot(), stage: 'complete' as const, outcome };
+      expect(findings(workbook, 'revisit')).toEqual([]);
+      expect(findings(workbook, 'report')).toEqual([]);
+    }
+  });
   it('keeps independent checks and the visit assessment, with deterministic keys', () => {
     const a = pilot();
     const actions = evaluateRules(a, defaultSettings);

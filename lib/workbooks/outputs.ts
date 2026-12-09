@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { PilotEvent, WorkbookRun } from './model';
 import { activeAnswers } from './template';
+import { isJobResult } from './job-results';
 
 export const audiences = ['internal', 'crew', 'customer'] as const;
 export type Audience = (typeof audiences)[number];
@@ -283,7 +284,10 @@ export function findings(
       run.outcome
     );
   if (trigger === 'report')
-    return single(run.stage === 'complete', run.outcome || 'Review job sheet');
+    return single(
+      run.stage === 'complete' && !isJobResult(run.outcome),
+      run.outcome || 'Review job sheet'
+    );
   if (run.stage === 'survey' && ['check', 'hire'].includes(trigger)) return [];
   if (['assessment', 'hire'].includes(trigger) && run.stage === 'complete') return [];
   return activeFields(run).flatMap(({ section, row, index, field, value }) => {
@@ -402,6 +406,8 @@ export function createSheet(run: WorkbookRun, settings: PilotSettings, audience:
       ['Wildlife observations', 'wildlifeNotes'],
       ['Acknowledged', 'acknowledged'],
     ].flatMap(([label, key]) => textAnswer(label, assessment[key]));
+    if (layout.signatures)
+      answers.push(...photoAnswer('Visit lead signature', assessment.signature));
     if (answers.length) sheet.sections.push({ title: 'Visit assessment', answers });
   }
   const completed = run.answers._jobSheet?.[0];

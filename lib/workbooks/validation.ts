@@ -1,4 +1,5 @@
 import type { WorkbookRun } from './model';
+import { incompleteJob, isJobResult, readyToInvoice } from './job-results';
 import { isVisible, activeAnswers, type Field } from './template';
 
 export type AnswerRow = Record<string, unknown>;
@@ -211,7 +212,7 @@ function checkRow(input: unknown, fields: string[], errors: string[]): AnswerRow
       else errors.push('After-work photos contain an unsupported image.');
     } else if (key === 'signature') {
       if (imageUri(row[key], 'png')) result[key] = row[key];
-      else errors.push('Invalid customer signature.');
+      else errors.push('Invalid signature.');
     } else if (safeText(row[key])) result[key] = row[key];
     else errors.push('Enter a shorter value for ' + key + '.');
   }
@@ -243,6 +244,7 @@ export function prepareWorkbookPatch(
         'wildlifeNotes',
         'lead',
         'acknowledged',
+        'signature',
       ],
       errors
     );
@@ -276,6 +278,7 @@ export function prepareWorkbookPatch(
         errors.push('Record the changed risks and controls.');
       if (!present(row.lead) || row.acknowledged !== true)
         errors.push('Record the visit lead and acknowledge the assessment.');
+      if (!row.signature) errors.push('Capture the visit lead signature.');
     }
     answers._assessment = [row];
   } else if (run.stage === 'job-sheet') {
@@ -294,7 +297,10 @@ export function prepareWorkbookPatch(
       errors
     );
     const outcome = patch.outcome ?? run.outcome;
-    if (outcome && !outcomes.includes(outcome)) errors.push('Choose a listed job outcome.');
+    if (outcome && !isJobResult(outcome) && !(outcome === run.outcome && outcomes.includes(outcome)))
+      errors.push('Choose a listed job result.');
+    const incomplete = outcome === incompleteJob;
+    const ready = outcome === readyToInvoice || outcome === 'Completed';
     result.outcome = outcome;
     if (row.customerStatus && !customerStatuses.includes(textValue(row.customerStatus)))
       errors.push('Choose a listed sign-off status.');
@@ -303,17 +309,14 @@ export function prepareWorkbookPatch(
       delete row.customerName;
     }
     if (advance) {
-      if (
-        !outcome ||
-        row.actualMinutes === undefined ||
-        !present(row.crewLead) ||
-        !row.customerStatus
-      )
-        errors.push('Enter the outcome, actual time, crew lead and customer sign-off status.');
+      if (!outcome || !present(row.crewLead))
+        errors.push('Enter the job result and crew lead.');
+      if (!incomplete && (row.actualMinutes === undefined || !row.customerStatus))
+        errors.push('Enter the actual time and customer sign-off status.');
       if (row.customerStatus === 'Signed on site' && (!row.signature || !present(row.customerName)))
         errors.push('Enter the customer name and capture their signature.');
-      if (outcome && outcome !== 'Completed' && !present(row.notes))
-        errors.push('Describe the work outstanding or the reason for a return.');
+      if (outcome && !ready && !present(row.notes))
+        errors.push('Record the reason or describe what work is outstanding.');
     }
     answers._jobSheet = [row];
     const existing = input._completion ?? [];
@@ -325,8 +328,9 @@ export function prepareWorkbookPatch(
       const checked = checkRow(match, ['result', 'notes', 'afterPhotos'], errors);
       if (checked.result && !outcomes.includes(textValue(checked.result)))
         errors.push('Choose a listed item result.');
-      if (advance && !checked.result) errors.push('Choose a result for ' + item.description + '.');
-      if (advance && outcome === 'Completed' && checked.result && checked.result !== 'Completed')
+      if (advance && !incomplete && !checked.result)
+        errors.push('Choose a result for ' + item.description + '.');
+      if (advance && ready && checked.result && checked.result !== 'Completed')
         errors.push('The job has unfinished items. Choose a partial or return outcome.');
       return { ...item, ...checked };
     });

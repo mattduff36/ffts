@@ -9,6 +9,7 @@ import { AppPageShell, AppPageHeader } from '@/components/layout/AppPageShell';
 import { Library, command } from './Library';
 import { LinkPanel, box, type Person } from './LinkPanel';
 import { stageNames, type PilotSettings } from '@/lib/workbooks/outputs';
+import { isJobResult, jobResults } from '@/lib/workbooks/job-results';
 import type { WorkbookRun, SiteChoice, VisitChoice, PilotEvent } from '@/lib/workbooks/model';
 import type { WorkbookTemplate } from '@/lib/workbooks/template';
 const Outputs = dynamic(() => import('./Outputs'), {
@@ -227,6 +228,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
               {run.stage === 'assessment' && !assessmentVisit
                 ? 'Survey submitted'
                 : stageNames[run.stage]} · {run.template.name} v{run.template.version}
+              {run.visitDate && <span> · Work date {run.visitDate.split('-').reverse().join('/')}</span>}
             </p>
           </header>
           {showHandover && (
@@ -296,24 +298,28 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
             <Fieldwork
               run={run}
               ownerId={userId}
-              readOnly={run.stage === 'complete'}
+              readOnly={run.stage === 'complete' || (
+                run.stage === 'job-sheet' && run.assignedTo !== userId && !(data.admin && run.outcome)
+              )}
               focusOnOpen={run.stage === 'assessment'}
+              canSetJobResult={run.assignedTo === userId}
               onSave={(patch) => mutate({ action: 'save', patch })}
               onAdvance={(patch) => mutate({ action: 'advance', patch })}
             />
           )}
-          {manager && run.stage === 'complete' && run.quoteId && (
+          {manager && run.stage !== 'survey' && run.quoteId && run.visitId &&
+            data.visits.some((v) => v.quote_id === run.quoteId && v.id !== run.visitId) && (
             <details className="rounded-lg border border-slate-700 p-3">
-              <summary>Prepare a revisit pack</summary>
+              <summary>Prepare a workbook for another day</summary>
               <label>
-                Return visit
+                Booked visit
                 <select
-                  aria-label="Return visit"
+                  aria-label="Another booked visit"
                   className={box}
                   value={returnId}
                   onChange={(e) => setReturnId(e.target.value)}
                 >
-                  <option value="">Choose a booked return visit</option>
+                    <option value="">Choose another booked visit</option>
                   {data.visits
                     .filter((v) => v.quote_id === run.quoteId && v.id !== run.visitId)
                     .map((v) => (
@@ -340,8 +346,54 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                   })
                 }
               >
-                Open revisit pack
+                Open daily workbook
               </Button>
+            </details>
+          )}
+          {data.admin && run.stage === 'complete' && run.visitId && (
+            <details className="space-y-4 rounded-lg border border-slate-700 p-3">
+              <summary>Admin job result and reminder</summary>
+              <form key={run.id + ':' + run.revision} className="space-y-2" onSubmit={(e) => {
+                e.preventDefault();
+                const form = new FormData(e.currentTarget);
+                void act(() => mutate({
+                  action: 'job-result-override',
+                  result: form.get('result'),
+                  reason: form.get('reason'),
+                }));
+              }}>
+                <label className="block">
+                  Override job result
+                  <select
+                    className={box}
+                    name="result"
+                    required
+                    defaultValue={isJobResult(run.outcome) ? run.outcome : ''}
+                  >
+                    <option value="">Choose a result</option>
+                    {jobResults.map((result) => <option key={result}>{result}</option>)}
+                  </select>
+                </label>
+                <label className="block">
+                  Reason for override
+                  <input className={box} name="reason" required maxLength={200} />
+                </label>
+                <Button type="submit" variant="outline" disabled={busy}>Save override</Button>
+              </form>
+              <form className="space-y-2" onSubmit={(e) => {
+                e.preventDefault();
+                const form = new FormData(e.currentTarget);
+                void act(async () => {
+                  await mutate({ action: 'job-result-reminder', days: Number(form.get('days')) });
+                  setTab('actions');
+                });
+              }}>
+                <label className="block">
+                  Remind me in days
+                  <input className={box} name="days" required type="number" min={1} max={365} />
+                </label>
+                <Button type="submit" variant="outline" disabled={busy}>Set reminder</Button>
+              </form>
             </details>
           )}
           {run.stage === 'complete' && manager && (
@@ -495,6 +547,11 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                   <span className="block text-sm text-slate-300">
                     {r.customer} · {r.site}
                   </span>
+                  {r.visitDate && (
+                    <span className="block text-sm text-slate-300">
+                      Work date {r.visitDate.split('-').reverse().join('/')}
+                    </span>
+                  )}
                   {r.quoteRef && <span className="font-mono text-xs">{r.quoteRef}</span>}
                 </button>
               </li>

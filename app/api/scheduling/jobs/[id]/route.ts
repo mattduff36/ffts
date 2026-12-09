@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireSchedulingAccess, requireSchedulingManagerAccess } from '@/lib/server/scheduling-auth';
 import { resolveCustomerSiteSelection } from '@/lib/server/customer-sites';
+import { latestWorkbookJobResult } from '@/lib/server/workbook-job-result';
 import {
   loadTagsForScheduleJob,
   syncScheduleJobTags,
@@ -60,7 +61,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       .maybeSingle();
     if (error) throw error;
     if (!data) return NextResponse.json({ error: 'Job not found.' }, { status: 404 });
-    return NextResponse.json({ job: data });
+    const workbookJobResult = await latestWorkbookJobResult(data.quote_id);
+    return NextResponse.json({ job: { ...data, workbook_job_result: workbookJobResult } });
   } catch (error) {
     console.error('Error loading schedule job:', error);
     return NextResponse.json({ error: 'Unable to load this job.' }, { status: 500 });

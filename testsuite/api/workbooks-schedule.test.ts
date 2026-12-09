@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { expect, it } from 'vitest';
-import { syncVisits } from '../../lib/server/workbooks-store';
+import { changePilot, syncVisits } from '../../lib/server/workbooks-store';
 import { developmentPgOptions } from '../../lib/utils/development-pg-options';
 import { getTestUser } from '../helpers/auth';
 
@@ -49,6 +49,30 @@ it('rechecks an in-progress pack when its booked date changes or the visit is ca
     });
     expect(rescheduled.review).toBeUndefined();
     expect(rescheduled.answers._assessment).toBeUndefined();
+
+    const nextVisit = randomUUID();
+    await db.query(
+      `INSERT INTO schedule_visits(id,job_id,sequence_number,starts_at,ends_at)
+       SELECT $1,v.job_id,(SELECT max(sequence_number)+1 FROM schedule_visits WHERE job_id=v.job_id),
+       v.starts_at + interval '1 day',v.ends_at + interval '1 day'
+       FROM schedule_visits v WHERE v.id=$2`,
+      [nextVisit, source.visit_id]
+    );
+    const openAnotherDay = {
+      action: 'follow-on',
+      id: source.id,
+      revision: source.body.revision,
+      visitId: nextVisit,
+    };
+    const next = await changePilot(db, actor, openAnotherDay);
+    expect(await changePilot(db, actor, openAnotherDay)).toEqual(next);
+    const newRun = (await db.query('SELECT body FROM workbooks_pilot.runs WHERE id=$1', [next.id])).rows[0].body;
+    expect(newRun).toMatchObject({ stage: 'assessment', outcome: '', assignedTo: '', visitId: nextVisit });
+    expect(newRun.visitDate).not.toBe(source.body.visitDate);
+    expect(newRun.answers._assessment).toBeUndefined();
+    expect(newRun.answers._jobSheet).toBeUndefined();
+    expect(newRun.answers['work-items']).toEqual(source.body.answers['work-items']);
+
     await db.query("UPDATE public.schedule_visits SET status='cancelled' WHERE id=$1", [
       source.visit_id,
     ]);

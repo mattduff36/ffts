@@ -1,4 +1,5 @@
 import type { SiteContacts } from '@/lib/quotes/site-contacts';
+import type { JobResult } from '@/lib/workbooks/job-results';
 
 export interface QuoteLineItem {
   id?: string;
@@ -322,6 +323,7 @@ export interface Quote {
   sage_posted_by: string | null;
   sage_status?: QuoteSageStatus;
   can_manage_sage?: boolean;
+  workbook_job_result?: { result: JobResult; date: string } | null;
   // Joined
   customer?: {
     id: string;

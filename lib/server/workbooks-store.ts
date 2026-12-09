@@ -12,6 +12,7 @@ import type { WorkbookRun, SiteChoice, PilotEvent } from '@/lib/workbooks/model'
 import { completionItems, prepareWorkbookPatch } from '@/lib/workbooks/validation';
 import { calculateQuoteTotals } from '@/lib/utils/quote-workflow';
 import { activeAnswers, joeTemplate } from '@/lib/workbooks/template';
+import { isJobResult } from '@/lib/workbooks/job-results';
 
 const sitesSql = `SELECT s.id,s.customer_id,s.site_name,c.company_name AS customer,
   coalesce(nullif(s.primary_contact_name,''),c.contact_name,'') AS contact,
@@ -82,7 +83,7 @@ async function syncActions(db: FinanceDb, run: WorkbookRun) {
   const rules = (await settings(db)).settings;
   const active = evaluateRules(run, rules);
   await db.query(
-    "UPDATE workbooks_pilot.events SET status='resolved' WHERE run_id=$1 AND NOT(key=ANY($2::text[]))",
+    "UPDATE workbooks_pilot.events SET status='resolved' WHERE run_id=$1 AND key NOT LIKE 'manual:job-result:%' AND NOT(key=ANY($2::text[]))",
     [run.id, active.map((x) => x.key)]
   );
   for (const event of active) {
@@ -109,6 +110,9 @@ function requireFreshAssessment(run: WorkbookRun) {
   delete run.review;
   if (run.stage === 'job-sheet') run.stage = 'assessment';
   delete run.answers._assessment;
+  delete run.answers._jobSheet;
+  delete run.answers._completion;
+  run.outcome = '';
 }
 export async function syncVisits(db: FinanceDb, actor: Actor | null) {
   const changed = await db.query(
@@ -159,7 +163,7 @@ export async function readPilot(db: FinanceDb, actor: Actor) {
   const events = (
     await db.query(
       `SELECT e.id,e.run_id AS "runId",e.key,CASE WHEN $2 OR (r.owner_id=$1 AND $3) THEN e.title ELSE split_part(e.title,' · ',1) END AS title,e.recipient,e.due,e.status FROM workbooks_pilot.events e
-   JOIN workbooks_pilot.runs r ON r.id=e.run_id WHERE $2 OR (r.owner_id=$1 AND $3) OR (r.assigned_to=$1 AND e.recipient='Visit lead') OR EXISTS(SELECT FROM workbooks_pilot.routing rr WHERE rr.label=e.recipient AND rr.profile_id=$1) OR (e.recipient='Quote manager' AND EXISTS(SELECT FROM quotes q WHERE q.id=r.quote_id AND q.requester_id=$1)) ORDER BY e.due,e.title`,
+   JOIN workbooks_pilot.runs r ON r.id=e.run_id WHERE ($2 OR e.key NOT LIKE 'manual:job-result:%') AND ($2 OR (r.owner_id=$1 AND $3) OR (r.assigned_to=$1 AND e.recipient='Visit lead') OR EXISTS(SELECT FROM workbooks_pilot.routing rr WHERE rr.label=e.recipient AND rr.profile_id=$1) OR (e.recipient='Quote manager' AND EXISTS(SELECT FROM quotes q WHERE q.id=r.quote_id AND q.requester_id=$1))) ORDER BY e.due,e.title`,
       [actor.id, actor.admin, actor.manager]
     )
   ).rows as PilotEvent[];
@@ -227,7 +231,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
       throw new PilotError('Settings have changed. Refresh and try again.', 409);
     const enabled = parsed.data.rules.filter((r) => r.enabled).map((r) => r.id);
     await db.query(
-      "UPDATE workbooks_pilot.events SET status='resolved' WHERE status='open' AND NOT(split_part(key,':',2)=ANY($1::text[]))",
+      "UPDATE workbooks_pilot.events SET status='resolved' WHERE status='open' AND key NOT LIKE 'manual:job-result:%' AND NOT(split_part(key,':',2)=ANY($1::text[]))",
       [enabled]
     );
     await db.query(
@@ -238,7 +242,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
   }
   if (b.action === 'resolve') {
     const result = await db.query(
-      `UPDATE workbooks_pilot.events e SET status='resolved',dismissed=true FROM workbooks_pilot.runs r WHERE e.run_id=r.id AND e.id=$1 AND ($2 OR (r.owner_id=$3 AND $4) OR (r.assigned_to=$3 AND e.recipient='Visit lead') OR EXISTS(SELECT FROM workbooks_pilot.routing rr WHERE rr.label=e.recipient AND rr.profile_id=$3) OR (e.recipient='Quote manager' AND EXISTS(SELECT FROM quotes q WHERE q.id=r.quote_id AND q.requester_id=$3))) RETURNING e.id`,
+      `UPDATE workbooks_pilot.events e SET status='resolved',dismissed=true FROM workbooks_pilot.runs r WHERE e.run_id=r.id AND e.id=$1 AND ($2 OR e.key NOT LIKE 'manual:job-result:%') AND ($2 OR (r.owner_id=$3 AND $4) OR (r.assigned_to=$3 AND e.recipient='Visit lead') OR EXISTS(SELECT FROM workbooks_pilot.routing rr WHERE rr.label=e.recipient AND rr.profile_id=$3) OR (e.recipient='Quote manager' AND EXISTS(SELECT FROM quotes q WHERE q.id=r.quote_id AND q.requester_id=$3))) RETURNING e.id`,
       [identifier(b.id), actor.admin, actor.id, actor.manager]
     );
     if (!result.rowCount) throw new PilotError('Action unavailable.', 404);
@@ -311,26 +315,55 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
   const run: WorkbookRun = row.body;
   if (b.revision !== run.revision)
     throw new PilotError('This workbook has changed. Reload it before saving your edits.', 409);
+  if (b.action === 'job-result-override' || b.action === 'job-result-reminder') {
+    if (!actor.admin) throw new PilotError('Administrator access required.', 403);
+    if (run.stage !== 'complete' || !run.visitId)
+      throw new PilotError('Choose an issued daily job sheet.');
+    if (b.action === 'job-result-override') {
+      if (!isJobResult(b.result)) throw new PilotError('Choose a listed job result.');
+      const reason = label(b.reason);
+      if (run.outcome === b.result) return { id: run.id };
+      run.outcome = b.result;
+      run.revision++;
+      await persist(db, run, actor, 'Job result override: ' + reason);
+    } else {
+      const days = typeof b.days === 'number' ? b.days : Number.NaN;
+      if (!Number.isInteger(days) || days < 1 || days > 365)
+        throw new PilotError('Choose a reminder between 1 and 365 days.');
+      await db.query(
+        `INSERT INTO workbooks_pilot.events(run_id,key,title,recipient,due,status)
+         VALUES($1,$2,'Review job result','Administrator',((now() AT TIME ZONE 'Europe/London')::date + $3::integer)::text,'open')
+         ON CONFLICT(run_id,key) DO UPDATE SET due=excluded.due,status='open',dismissed=false,message_id=NULL`,
+        [run.id, 'manual:job-result:' + actor.id, days]
+      );
+    }
+    return { id: run.id };
+  }
   if (b.action === 'follow-on') {
     managerOnly(actor);
-    if (run.stage !== 'complete' || !run.quoteId)
-      throw new PilotError('Choose an issued job sheet with a linked quote.');
+    if (run.stage === 'survey' || !run.quoteId || !run.visitId)
+      throw new PilotError('Choose a submitted survey with a linked work visit.');
     const requested = identifier(b.visitId);
     if (requested === run.visitId) throw new PilotError('Choose the separate booked return visit.');
     const v = (await db.query(visitsSql + ' AND v.id=$1 AND q.id=$2', [requested, run.quoteId]))
       .rows[0];
     if (!v) throw new PilotError('Return visit unavailable.');
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 26061201))', [requested]);
     const found = (
       await db.query(
-        "SELECT id FROM workbooks_pilot.runs WHERE body->>'priorRunId'=$1 AND visit_id=$2",
-        [run.id, requested]
+        'SELECT id,owner_id,assigned_to FROM workbooks_pilot.runs WHERE quote_id=$1 AND visit_id=$2',
+        [run.quoteId, requested]
       )
     ).rows[0];
-    if (found) return { id: found.id };
+    if (found) {
+      if (!actor.admin && found.owner_id !== actor.id && found.assigned_to !== actor.id)
+        throw new PilotError('A workbook for this visit already exists.', 409);
+      return { id: found.id };
+    }
     const next: WorkbookRun = {
       ...run,
       id: crypto.randomUUID(),
-      title: run.title + ' · revisit',
+      title: run.title,
       priorRunId: run.id,
       stage: 'assessment',
       outcome: '',
@@ -346,7 +379,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
       'INSERT INTO workbooks_pilot.runs(id,owner_id,site_id,body) VALUES($1,$2,$3,$4)',
       [next.id, actor.id, next.siteId, next]
     );
-    await persist(db, next, actor, 'Visit pack carried forward from ' + run.title);
+    await persist(db, next, actor, 'Daily visit pack carried forward from ' + run.title);
     return { id: next.id };
   }
   if (b.action === 'review') {
@@ -447,6 +480,11 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
       ).rowCount
     )
       throw new PilotError('Choose a crew lead.');
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 26061201))', [visit.id]);
+    if (run.visitId !== visit.id && (await db.query(
+      'SELECT id FROM workbooks_pilot.runs WHERE quote_id=$1 AND visit_id=$2 AND id<>$3',
+      [run.quoteId, visit.id, run.id]
+    )).rowCount) throw new PilotError('A workbook for this visit already exists.', 409);
     if (run.visitId !== visit.id || run.assignedTo !== assigned) requireFreshAssessment(run);
     run.visitId = visit.id;
     run.visitDate = visit.date;
@@ -471,8 +509,17 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
     if (!b.patch || typeof b.patch !== 'object' || Array.isArray(b.patch))
       throw new PilotError('Invalid work details.');
     const advance = b.action === 'advance';
+    if (advance && run.stage === 'assessment' && actor.id !== run.assignedTo)
+      throw new PilotError('Only the assigned visit lead can submit the signed assessment.', 403);
     const prepared = prepareWorkbookPatch(run, b.patch as Partial<WorkbookRun>, advance);
     if (prepared.errors.length) throw new PilotError(prepared.errors.join(' '));
+    if (run.stage === 'job-sheet') {
+      const changesResult = prepared.patch.outcome !== run.outcome;
+      if ((advance || changesResult) && actor.id !== run.assignedTo &&
+        !(actor.admin && !changesResult && run.outcome)) {
+        throw new PilotError('Only the assigned visit lead can record the job result.', 403);
+      }
+    }
     if (run.stage === 'assessment' && run.reviewRequired) {
       if (
         JSON.stringify(prepared.patch.answers?._assessment) !==

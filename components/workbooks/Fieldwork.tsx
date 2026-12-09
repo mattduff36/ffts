@@ -25,6 +25,7 @@ interface Props {
   onAdvance: (patch: Partial<WorkbookRun>) => Promise<void>;
   readOnly?: boolean;
   focusOnOpen?: boolean;
+  canSetJobResult: boolean;
   ownerId?: string;
 }
 function blankRows(run: WorkbookRun) {
@@ -41,7 +42,7 @@ export default function Fieldwork(props: Props) {
     <Runner key={[props.run.id, props.run.stage, props.ownerId ?? 'guest'].join(':')} {...props} />
   );
 }
-function Runner({ run, onSave, onAdvance, readOnly = false, focusOnOpen, ownerId }: Props) {
+function Runner({ run, onSave, onAdvance, readOnly = false, focusOnOpen, canSetJobResult, ownerId }: Props) {
   const frozen = readOnly || run.stage === 'complete';
   const [draft, setDraft] = useState(() => blankRows(run));
   const [pendingMedia, setPendingMedia] = useState(0);
@@ -408,6 +409,7 @@ function Runner({ run, onSave, onAdvance, readOnly = false, focusOnOpen, ownerId
             <VisitWorksheet
               run={state}
               disabled={frozen || saving}
+              canSetJobResult={canSetJobResult}
               onChange={(patch) => edit({ ...draft, ...patch })}
             />
           )}

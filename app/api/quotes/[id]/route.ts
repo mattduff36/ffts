@@ -2,6 +2,7 @@ import { normalizeEstimatedDuration, estimatedDurationErrors } from '@/lib/quote
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { latestWorkbookJobResult } from '@/lib/server/workbook-job-result';
 import { ACTIVE_QUOTE_STATUS_ORDER } from '@/app/(dashboard)/quotes/types';
 import type { Database } from '@/types/database';
 import {
@@ -136,12 +137,16 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
     const bundle = await fetchQuoteBundle(admin, id);
     await syncQuoteSiteLocation(admin, bundle.quote, user.id);
-    const canManageSage = await canManageQuoteSage();
+    const [canManageSage, workbookJobResult] = await Promise.all([
+      canManageQuoteSage(),
+      latestWorkbookJobResult(bundle.quote.id),
+    ]);
 
     return NextResponse.json({
       quote: {
         ...bundle.quote,
         can_manage_sage: canManageSage,
+        workbook_job_result: workbookJobResult,
         line_items: bundle.lineItems,
         attachments: bundle.attachments,
         rams_documents: bundle.ramsDocuments,

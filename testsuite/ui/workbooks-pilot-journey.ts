@@ -274,6 +274,16 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
       .fill('Ground-level signs checked this morning.');
     await c.getByLabel('Visit lead (required)').fill('Pilot lead');
     await c.getByLabel('I have reviewed these observations for this visit.').check();
+    const signatureField = c.getByRole('group', { name: 'Visit lead signature (required)' });
+    await signatureField.getByRole('button', { name: 'Capture signature' }).tap();
+    const canvas = signatureField.locator('canvas');
+    await canvas.scrollIntoViewIfNeeded();
+    const bounds = (await canvas.boundingBox())!;
+    await c.mouse.move(bounds.x + 20, bounds.y + 30);
+    await c.mouse.down();
+    await c.mouse.move(bounds.x + 95, bounds.y + 60, { steps: 5 });
+    await c.mouse.up();
+    await signatureField.getByRole('button', { name: 'Save Signature' }).tap();
     await btn(c, 'Submit assessment').tap();
     await expect(btn(c, 'Issue job sheet')).toBeVisible({ timeout: 30000 });
     await frame(c, '04-job-sheet');
@@ -281,10 +291,11 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
       await c
         .getByLabel('Result for item ' + i + ' (required)')
         .selectOption(i === 4 ? 'Further work required' : 'Completed');
-    await c.getByLabel('Visit outcome (required)').selectOption('Further work required');
+    await expect(c.getByLabel('Job result (required)')).toHaveValue('');
+    await c.getByLabel('Job result (required)').selectOption('Partially complete');
     await c.getByLabel('Actual time on site (minutes) (required)').fill('165');
     await c
-      .getByLabel('Outstanding work or reason for return (required)')
+      .getByLabel('Reason or outstanding work (required)')
       .fill('Return to clear retained arisings.');
     await c.getByLabel('Crew lead (required)').fill('Pilot lead');
     await c.getByLabel('Sign-off status (required)').selectOption('Unavailable');
@@ -296,7 +307,7 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     const final = details.runs.find((r: { id: string }) => r.id === opened.id);
     expect(final).toMatchObject({
       stage: 'complete',
-      outcome: 'Further work required',
+      outcome: 'Partially complete',
       visitDate: visitDay,
       assignedTo: getTestUser('employee').userId,
     });
@@ -305,6 +316,38 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     expect(
       details.events.filter((e: { runId: string }) => e.runId === opened.id).length
     ).toBeGreaterThan(0);
+    expect(details.events.filter((e: { runId: string; key: string }) =>
+      e.runId === opened.id && /:(revisit|report):/.test(e.key)
+    )).toEqual([]);
+    const override = {
+      action: 'job-result-override', id: opened.id, revision: final.revision,
+      result: 'Job complete - ready to invoice', reason: 'Office reviewed the daily result',
+    };
+    expect((await c.request.post('/api/workbooks', { data: override })).status()).toBe(403);
+    await p.getByText('Admin job result and reminder', { exact: true }).click();
+    await p.getByLabel('Override job result').selectOption(override.result);
+    await p.getByLabel('Reason for override').fill(override.reason);
+    const overrideResponse = p.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/workbooks' && r.request().method() === 'POST'
+    );
+    await btn(p, 'Save override').click();
+    expect((await overrideResponse).status()).toBe(200);
+    const quoteResult = await p.request.get('/api/quotes/' + final.quoteId);
+    expect(quoteResult.status()).toBe(200);
+    expect((await quoteResult.json()).quote).toMatchObject({
+      workbook_job_result: { result: 'Job complete - ready to invoice', date: visitDay },
+      invoice_requests: [],
+    });
+    const reminder = {
+      action: 'job-result-reminder', id: opened.id, revision: final.revision + 1, days: 3,
+    };
+    expect((await c.request.post('/api/workbooks', { data: reminder })).status()).toBe(403);
+    expect((await p.request.post('/api/workbooks', { data: reminder })).status()).toBe(200);
+    const withReminder = await (await p.request.get('/api/workbooks')).json();
+    expect(withReminder.events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ runId: opened.id, title: 'Review job result', recipient: 'Administrator' }),
+    ]));
+    await p.reload({ waitUntil: 'domcontentloaded' });
     await btn(p, 'View job sheet and reports').click();
     await p.getByRole('combobox', { name: /^Workbook/ }).selectOption(opened.id);
     await p.getByRole('combobox', { name: /Document audience/ }).selectOption('customer');

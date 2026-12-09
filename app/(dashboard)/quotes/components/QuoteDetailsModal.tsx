@@ -1188,6 +1188,11 @@ export function QuoteDetailsModal({ open, onClose, quoteId, onQuoteChange, onEdi
                     <Badge variant="outline" className={statusConfig?.color}>
                       {statusConfig?.label}
                     </Badge>
+                    {quote.workbook_job_result && (
+                      <Badge variant="outline" className="border-emerald-500/40 text-emerald-200">
+                        {quote.workbook_job_result.result}
+                      </Badge>
+                    )}
                     {quote.commercial_status === 'closed' && (
                       <Badge variant="outline" className="border-slate-300/30 text-slate-200 bg-slate-400/10">
                         Archived

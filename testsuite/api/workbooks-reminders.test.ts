@@ -11,6 +11,8 @@ it('delivers one private inbox message for a due event and skips future and dism
   try {
     await client.query('BEGIN');
     const owner = getTestUser('admin').userId;
+    const reminderRecipient = getTestUser('manager').userId;
+    const manualKey = 'manual:job-result:' + reminderRecipient;
     const runId = randomUUID();
     await client.query(
       'INSERT INTO workbooks_pilot.runs(id,owner_id,site_id,body) VALUES ($1,$2,$3,$4)',
@@ -26,6 +28,10 @@ it('delivers one private inbox message for a due event and skips future and dism
         [runId, key, due, dismissed]
       );
     }
+    await client.query(
+      "INSERT INTO workbooks_pilot.events(run_id,key,title,recipient,due,status) VALUES($1,$2,'Review job result','Administrator','2000-01-01','open')",
+      [runId, manualKey]
+    );
     await deliverDueWorkbookMessages(client);
     await deliverDueWorkbookMessages(client);
     const result = await client.query(
@@ -35,6 +41,7 @@ it('delivers one private inbox message for a due event and skips future and dism
     expect(result.rows).toEqual([
       { key: 'dismissed', user_id: null },
       { key: 'future', user_id: null },
+      { key: manualKey, user_id: reminderRecipient },
       { key: 'today', user_id: owner },
     ]);
   } finally {

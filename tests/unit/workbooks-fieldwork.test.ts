@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorkbookRun } from '@/lib/workbooks/model';
 import { joeTemplate } from '@/lib/workbooks/template';
 import { prepareWorkbookPatch } from '@/lib/workbooks/validation';
+import { incompleteJob, readyToInvoice } from '@/lib/workbooks/job-results';
 
 function run(stage: WorkbookRun['stage'], answers: WorkbookRun['answers']): WorkbookRun {
   return {
@@ -68,6 +69,7 @@ describe('Workbooks field answers', () => {
       true
     );
     expect(result.errors.join(' ')).toMatch(/wildlife/);
+    expect(result.errors.join(' ')).toMatch(/signature/);
     expect(result.patch.answers?.['site-assessment']).toEqual(sheet.answers['site-assessment']);
     expect(
       prepareWorkbookPatch(
@@ -77,6 +79,7 @@ describe('Workbooks field answers', () => {
             _assessment: [
               {
                 ...section,
+                signature: 'data:image/png;base64,iVBORw0KGgo=',
                 wildlifeResult: 'Controls required',
                 wildlifeNotes: 'Survey before work',
               },
@@ -102,8 +105,20 @@ describe('Workbooks field answers', () => {
       ],
       _jobSheet: [{ actualMinutes: 60, crewLead: 'Lead', customerStatus: 'Unavailable' }],
     };
-    const result = prepareWorkbookPatch(sheet, { answers, outcome: 'Completed' }, true);
+    const result = prepareWorkbookPatch(sheet, { answers, outcome: readyToInvoice }, true);
     expect(result.errors.join(' ')).toMatch(/unfinished items/);
     expect(result.errors.join(' ')).toMatch(/unsupported image/);
+  });
+  it('records an incomplete job with a reason and without invented completion details', () => {
+    const sheet = run('job-sheet', { 'work-items': [{ _rowId: 't1', 'item-description': 'T1' }] });
+    const patch = {
+      outcome: incompleteJob,
+      answers: { _jobSheet: [{ crewLead: 'Lead', notes: 'Access unavailable' }] },
+    };
+    expect(prepareWorkbookPatch(sheet, patch, true).errors).toEqual([]);
+    expect(prepareWorkbookPatch(sheet, {
+      ...patch,
+      answers: { _jobSheet: [{ crewLead: 'Lead' }] },
+    }, true).errors).toContain('Record the reason or describe what work is outstanding.');
   });
 });

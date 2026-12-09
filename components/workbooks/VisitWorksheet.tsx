@@ -3,6 +3,7 @@
 import { useId } from 'react';
 import { CalendarDays, FileCheck2 } from 'lucide-react';
 import type { WorkbookRun } from '@/lib/workbooks/model';
+import { incompleteJob, isJobResult, jobResults, readyToInvoice } from '@/lib/workbooks/job-results';
 import { isVisible } from '@/lib/workbooks/template';
 import {
   completionItems,
@@ -19,6 +20,7 @@ import { FieldInput, PhotoGallery, control } from './FieldInputs';
 interface Props {
   run: WorkbookRun;
   disabled: boolean;
+  canSetJobResult: boolean;
   onChange: (update: { answers: WorkbookRun['answers']; outcome: WorkbookRun['outcome'] }) => void;
 }
 function Choice({
@@ -26,11 +28,13 @@ function Choice({
   value,
   options,
   onChange,
+  disabled,
 }: {
   label: string;
   value: unknown;
-  options: string[];
+  options: readonly string[];
   onChange: (s: string) => void;
+  disabled?: boolean;
 }) {
   const id = useId();
   return (
@@ -42,6 +46,7 @@ function Choice({
         id={id}
         className={control}
         value={textValue(value)}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       >
         <option value="">Choose an answer</option>
@@ -123,7 +128,7 @@ export function SurveyEvidence({ run }: { run: WorkbookRun }) {
   );
 }
 
-export function VisitWorksheet({ run, disabled, onChange }: Props) {
+export function VisitWorksheet({ run, disabled, canSetJobResult, onChange }: Props) {
   const assessment = run.stage === 'assessment';
   const key = assessment ? '_assessment' : '_jobSheet';
   const row = run.answers[key]?.[0] ?? {};
@@ -218,6 +223,7 @@ export function VisitWorksheet({ run, disabled, onChange }: Props) {
               />
               I have reviewed these observations for this visit.
             </label>
+            {single('signature', 'Visit lead signature', 'signature', true)}
           </div>
         ) : (
           <>
@@ -239,7 +245,7 @@ export function VisitWorksheet({ run, disabled, onChange }: Props) {
                         {index + 1}. {item.description}
                       </h4>
                       <Choice
-                        label={'Result for item ' + (index + 1) + ' (required)'}
+                        label={'Result for item ' + (index + 1) + (run.outcome === incompleteJob ? '' : ' (required)')}
                         value={result.result}
                         options={outcomes}
                         onChange={(v) => updateItem(item, { result: v })}
@@ -266,22 +272,25 @@ export function VisitWorksheet({ run, disabled, onChange }: Props) {
             )}
             <div className="space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4 sm:p-5">
               <Choice
-                label="Visit outcome (required)"
+                label="Job result (required)"
                 value={run.outcome}
-                options={outcomes}
+                options={run.outcome && !isJobResult(run.outcome)
+                  ? [run.outcome, ...jobResults]
+                  : jobResults}
+                disabled={!canSetJobResult}
                 onChange={(v) =>
                   onChange({ answers: run.answers, outcome: v as WorkbookRun['outcome'] })
                 }
               />
-              {single('actualMinutes', 'Actual time on site (minutes)', 'number', true)}
+              {single('actualMinutes', 'Actual time on site (minutes)', 'number', run.outcome !== incompleteJob)}
               {single('equipment', 'Equipment used', 'textarea')}
               {single(
                 'notes',
-                run.outcome && run.outcome !== 'Completed'
-                  ? 'Outstanding work or reason for return'
+                run.outcome && run.outcome !== readyToInvoice && run.outcome !== 'Completed'
+                  ? 'Reason or outstanding work'
                   : 'Completion notes',
                 'textarea',
-                Boolean(run.outcome && run.outcome !== 'Completed')
+                Boolean(run.outcome && run.outcome !== readyToInvoice && run.outcome !== 'Completed')
               )}
               <PhotoGallery
                 label="After-work photos"
@@ -297,7 +306,7 @@ export function VisitWorksheet({ run, disabled, onChange }: Props) {
                 Customer sign-off
               </h3>
               <Choice
-                label="Sign-off status (required)"
+                label={run.outcome === incompleteJob ? 'Sign-off status' : 'Sign-off status (required)'}
                 value={row.customerStatus}
                 options={customerStatuses}
                 onChange={(v) => setRow('customerStatus', v)}

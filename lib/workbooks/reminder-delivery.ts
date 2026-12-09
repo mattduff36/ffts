@@ -3,14 +3,15 @@ import type { FinanceDb } from '../server/job-finance-db';
 /** Deliver only to the private FFTS inbox. The caller must validate the development DB before opening a transaction. */
 export async function deliverDueWorkbookMessages(db: FinanceDb) {
   const due = await db.query(`SELECT e.*,r.owner_id,r.assigned_to,r.body->>'title' AS job,
-    coalesce(rr.profile_id,CASE WHEN e.recipient='Quote manager' THEN coalesce(q.requester_id,r.owner_id) WHEN e.recipient='Visit lead' THEN r.assigned_to ELSE r.owner_id END) AS target
+    CASE WHEN e.key LIKE 'manual:job-result:%' THEN split_part(e.key,':',3)::uuid
+      ELSE coalesce(rr.profile_id,CASE WHEN e.recipient='Quote manager' THEN coalesce(q.requester_id,r.owner_id) WHEN e.recipient='Visit lead' THEN r.assigned_to ELSE r.owner_id END) END AS target
     FROM workbooks_pilot.events e JOIN workbooks_pilot.runs r ON r.id=e.run_id
     LEFT JOIN public.quotes q ON q.id=r.quote_id
     LEFT JOIN workbooks_pilot.routing rr ON rr.label=e.recipient
     WHERE e.status='open' AND NOT e.dismissed AND e.message_id IS NULL
     AND (e.due='' OR e.due<=to_char(now() AT TIME ZONE 'Europe/London','YYYY-MM-DD'))
     AND (e.recipient<>'Visit lead' OR r.assigned_to IS NOT NULL)
-    AND (r.visit_id IS NULL OR EXISTS(SELECT FROM schedule_visits v WHERE v.id=r.visit_id AND v.status<>'cancelled'
+    AND (e.key LIKE 'manual:job-result:%' OR r.visit_id IS NULL OR EXISTS(SELECT FROM schedule_visits v WHERE v.id=r.visit_id AND v.status<>'cancelled'
       AND (v.starts_at AT TIME ZONE 'Europe/London')::date::text=r.body->>'visitDate' AND NOT EXISTS(SELECT FROM schedule_visit_backlog b WHERE b.visit_id=v.id)))
     ORDER BY e.id LIMIT 100 FOR UPDATE OF e SKIP LOCKED`);
   let delivered = 0;

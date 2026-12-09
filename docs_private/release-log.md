@@ -2,6 +2,23 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.3.1
+
+**GIT COMMIT MESSAGE**
+`fix(quotes): balance main navigation across mobile widths`
+
+**PUSHED AT**
+2026-12-09T23:23:07.821Z
+
+**WHAT CHANGED**
+Balance main navigation across mobile widths.
+
+**VERSION HISTORY DETAILS**
+- Balance main navigation across mobile widths, with changes to app screens.
+
+**COMMITS IN THIS RELEASE**
+- `fix(quotes): balance main navigation across mobile widths`
+
 ## 1226.3.0
 
 **GIT COMMIT MESSAGE**

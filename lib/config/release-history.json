@@ -1,5 +1,22 @@
 [
   {
+    "version": "1226.3.1",
+    "updateKind": "minor",
+    "title": "Quotes improvements",
+    "description": "Balance main navigation across mobile widths.",
+    "summary": "Balance main navigation across mobile widths.",
+    "details": [
+      "Balance main navigation across mobile widths, with changes to app screens."
+    ],
+    "areas": [
+      "Quotes"
+    ],
+    "areaKeys": [
+      "quotes"
+    ],
+    "pushedAt": "2026-12-09T23:23:07.821Z"
+  },
+  {
     "version": "1226.3.0",
     "updateKind": "major",
     "title": "Workbooks update",

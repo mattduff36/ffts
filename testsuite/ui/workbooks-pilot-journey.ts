@@ -206,7 +206,14 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     const step = await advancing;
     if (!step.ok())
       throw new Error('Survey advance ' + step.status() + ': ' + (await step.text()).slice(0, 220));
-    await expect(btn(p, 'Submit assessment')).toBeVisible({ timeout: 30000 });
+    const handover = p.getByRole('heading', { name: 'Site survey submitted' });
+    await expect(handover).toBeVisible({ timeout: 30000 });
+    await expect(handover).toBeFocused();
+    await expect(btn(p, 'Submit assessment')).toHaveCount(0);
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await expect(handover).toBeVisible();
+    await expect(btn(p, 'Open day-of-work assessment')).toHaveCount(0);
+    await frame(p, '02b-survey-submitted');
     await btn(p, 'Review for quote').click();
     await expect(p.getByLabel('Description', { exact: true }).first()).toHaveValue(/T1 Lime/);
     const visitDay = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
@@ -230,6 +237,9 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
       })
       .toBe(true);
     await c.goto(entry, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await expect(btn(c, 'Open day-of-work assessment')).toBeVisible({ timeout: 30000 });
+    await expect(btn(c, 'Submit assessment')).toHaveCount(0);
+    await btn(c, 'Open day-of-work assessment').tap();
     await expect(btn(c, 'Submit assessment')).toBeVisible({ timeout: 30000 });
     await frame(c, '03-day-assessment');
     const crewRecord = (await runList(c)).find((r) => r.id === opened.id)!;

@@ -44,7 +44,8 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
     [filter, setFilter] = useState(''),
     [reason, setReason] = useState(''),
     [returnId, setReturnId] = useState(''),
-    [createId, setCreateId] = useState('');
+    [createId, setCreateId] = useState(''),
+    [openedAssessment, setOpenedAssessment] = useState('');
   const refresh = useCallback(async () => {
     const d = await command('/api/workbooks');
     setData(d);
@@ -54,6 +55,15 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
     refresh().catch((e) => setError(e.message));
   }, [refresh, tab]);
   const run = data?.runs.find((r) => r.id === selected);
+  const assessmentVisit =
+    run?.stage === 'assessment' && run.visitId && run.visitDate && run.assignedTo
+      ? [run.id, run.visitId, run.visitDate, run.assignedTo].join(':')
+      : '';
+  const showHandover = run?.stage === 'assessment' &&
+    (!assessmentVisit || openedAssessment !== assessmentVisit);
+  const focusHandover = useCallback((heading: HTMLHeadingElement | null) => {
+    heading?.focus();
+  }, []);
   const contextQuote = query.get('quote'),
     contextSite = query.get('site');
   const visible =
@@ -199,7 +209,13 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
         </section>
       ) : run ? (
         <div className="space-y-4">
-          <Button variant="outline" onClick={() => setSelected('')}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setSelected('');
+              setOpenedAssessment('');
+            }}
+          >
             Back to field work
           </Button>
           <header>
@@ -208,9 +224,31 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
             </p>
             <h2 className="text-2xl font-semibold">{run.title}</h2>
             <p className="mt-1 text-sm">
-              {stageNames[run.stage]} · {run.template.name} v{run.template.version}
+              {run.stage === 'assessment' && !assessmentVisit
+                ? 'Survey submitted'
+                : stageNames[run.stage]} · {run.template.name} v{run.template.version}
             </p>
           </header>
+          {showHandover && (
+            <section className="space-y-2 rounded-lg border border-slate-700 p-4">
+              <h3 className="font-semibold" ref={focusHandover} tabIndex={-1}>
+                Site survey submitted
+              </h3>
+              <p className="text-sm text-slate-300">
+                {assessmentVisit
+                  ? 'The day-of-work assessment is available for this booked visit.'
+                  : 'The survey is saved. Link a booked work visit and assign a visit lead to open the day-of-work assessment.'}
+              </p>
+              {assessmentVisit && (
+                <Button
+                  className={schedulingControlStyles.primary}
+                  onClick={() => setOpenedAssessment(assessmentVisit)}
+                >
+                  Open day-of-work assessment
+                </Button>
+              )}
+            </section>
+          )}
           {manager && (
             <LinkPanel
               key={run.id + '-' + run.revision}
@@ -254,13 +292,16 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                 ))}
             </details>
           )}
-          <Fieldwork
-            run={run}
-            ownerId={userId}
-            readOnly={run.stage === 'complete'}
-            onSave={(patch) => mutate({ action: 'save', patch })}
-            onAdvance={(patch) => mutate({ action: 'advance', patch })}
-          />
+          {!showHandover && (
+            <Fieldwork
+              run={run}
+              ownerId={userId}
+              readOnly={run.stage === 'complete'}
+              focusOnOpen={run.stage === 'assessment'}
+              onSave={(patch) => mutate({ action: 'save', patch })}
+              onAdvance={(patch) => mutate({ action: 'advance', patch })}
+            />
+          )}
           {manager && run.stage === 'complete' && run.quoteId && (
             <details className="rounded-lg border border-slate-700 p-3">
               <summary>Prepare a revisit pack</summary>
@@ -445,7 +486,11 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                   onClick={() => setSelected(r.id)}
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 p-4 text-left hover:border-emerald-400 focus-visible:outline-emerald-400"
                 >
-                  <span className="block text-sm text-emerald-300">{stageNames[r.stage]}</span>
+                  <span className="block text-sm text-emerald-300">
+                    {r.stage === 'assessment' && !(r.visitId && r.visitDate && r.assignedTo)
+                      ? 'Survey submitted'
+                      : stageNames[r.stage]}
+                  </span>
                   <strong className="break-words text-lg">{r.title}</strong>
                   <span className="block text-sm text-slate-300">
                     {r.customer} · {r.site}

@@ -24,6 +24,7 @@ interface Props {
   onSave: (patch: Partial<WorkbookRun>) => Promise<void>;
   onAdvance: (patch: Partial<WorkbookRun>) => Promise<void>;
   readOnly?: boolean;
+  focusOnOpen?: boolean;
   ownerId?: string;
 }
 function blankRows(run: WorkbookRun) {
@@ -40,7 +41,7 @@ export default function Fieldwork(props: Props) {
     <Runner key={[props.run.id, props.run.stage, props.ownerId ?? 'guest'].join(':')} {...props} />
   );
 }
-function Runner({ run, onSave, onAdvance, readOnly = false, ownerId }: Props) {
+function Runner({ run, onSave, onAdvance, readOnly = false, focusOnOpen, ownerId }: Props) {
   const frozen = readOnly || run.stage === 'complete';
   const [draft, setDraft] = useState(() => blankRows(run));
   const [pendingMedia, setPendingMedia] = useState(0);
@@ -54,6 +55,9 @@ function Runner({ run, onSave, onAdvance, readOnly = false, ownerId }: Props) {
   const [deleteId, setDeleteId] = useState('');
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const formRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusOnOpen) formRef.current?.focus();
+  }, [focusOnOpen]);
   const feedback = useRef<HTMLDivElement>(null);
   const sectionSelect = useId();
   const storageKey =

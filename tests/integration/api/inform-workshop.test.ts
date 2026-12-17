@@ -1,3 +1,4 @@
+import { getTestUser } from '../../../testsuite/helpers/auth';
 /**
  * Integration Tests: Inform Workshop Endpoint
  * 
@@ -30,25 +31,23 @@ describeOrSkip('Inform Workshop Endpoint', () => {
   const createdTaskIds: string[] = [];
 
   beforeAll(async () => {
+    const category = await supabase.from('van_categories').select('id').limit(1).single().throwOnError();
     // Create test vehicle with ZZ99 prefix (test vehicles only)
     const { data: vehicle } = await supabase
       .from('vans')
       .insert({
+        category_id: category.data.id,
         reg_number: 'ZZ99INFORM',
         status: 'active',
       })
       .select()
-      .single();
+      .single().throwOnError();
 
     testVehicleId = vehicle!.id;
 
-    // Get or create test user
-    const { data: { users } } = await supabase.auth.admin.listUsers();
-    testUserId = users[0]?.id || '';
-
-    if (!testUserId) {
-      throw new Error('No test user available');
-    }
+    const admin = getTestUser('admin');
+    if (!admin.userId) throw new Error('Missing test admin ID');
+    testUserId = admin.userId;
 
     // Create test inspection
     const { data: inspection } = await supabase
@@ -56,13 +55,14 @@ describeOrSkip('Inform Workshop Endpoint', () => {
       .insert({
         van_id: testVehicleId,
         user_id: testUserId,
+        week_ending: '2026-01-25',
         inspection_date: '2026-01-20',
-        inspection_end_date: '2026-01-26',
+        inspection_end_date: '2026-01-20',
         current_mileage: 999995, // Obviously invalid test value for easy corruption detection
         status: 'draft',
       })
       .select()
-      .single();
+      .single().throwOnError();
 
     testInspectionId = inspection!.id;
   });
@@ -77,7 +77,8 @@ describeOrSkip('Inform Workshop Endpoint', () => {
     await supabase.from('van_inspections').delete().eq('id', testInspectionId);
 
     // Clean up vehicle
-    await supabase.from('vans').delete().eq('id', testVehicleId);
+    if (testVehicleId) await supabase.from('vehicle_maintenance').delete().eq('van_id', testVehicleId);
+    if (testVehicleId) await supabase.from('vans').delete().eq('id', testVehicleId);
   });
 
   describe('Comment Validation', () => {

@@ -1,3 +1,5 @@
+import { verifyDevelopmentAppTarget } from '../../testsuite/helpers/preflight';
+import { getTestUser } from '../../testsuite/helpers/auth';
 /**
  * Integration Tests: Inspection Defect Task Idempotency
  * 
@@ -27,25 +29,23 @@ describeOrSkip('Inspection Defect Task Idempotency', () => {
   let testItemId: string;
 
   beforeAll(async () => {
+    const category = await supabase.from('van_categories').select('id').limit(1).single().throwOnError();
     // Create test vehicle with ZZ99 prefix (test vehicles only)
     const { data: vehicle } = await supabase
       .from('vans')
       .insert({
+        category_id: category.data.id,
         reg_number: 'ZZ99IDEM',
         status: 'active',
       })
       .select()
-      .single();
+      .single().throwOnError();
 
     testVehicleId = vehicle!.id;
 
-    // Get or create test user
-    const { data: { users } } = await supabase.auth.admin.listUsers();
-    testUserId = users[0]?.id || '';
-
-    if (!testUserId) {
-      throw new Error('No test user available');
-    }
+    const admin = getTestUser('admin');
+    if (!admin.userId) throw new Error('Missing test admin ID');
+    testUserId = admin.userId;
 
     // Create test daily inspection
     const { data: inspection } = await supabase
@@ -53,13 +53,14 @@ describeOrSkip('Inspection Defect Task Idempotency', () => {
       .insert({
         van_id: testVehicleId,
         user_id: testUserId,
+        week_ending: '2026-01-18',
         inspection_date: '2026-01-13',
         inspection_end_date: '2026-01-13',
         current_mileage: 999994, // Obviously invalid test value for easy corruption detection
         status: 'draft',
       })
       .select()
-      .single();
+      .single().throwOnError();
 
     testInspectionId = inspection!.id;
 
@@ -85,11 +86,19 @@ describeOrSkip('Inspection Defect Task Idempotency', () => {
     await supabase.from('actions').delete().eq('van_id', testVehicleId);
     await supabase.from('inspection_items').delete().eq('inspection_id', testInspectionId);
     await supabase.from('van_inspections').delete().eq('id', testInspectionId);
-    await supabase.from('vans').delete().eq('id', testVehicleId);
+    if (testVehicleId) await supabase.from('vehicle_maintenance').delete().eq('van_id', testVehicleId);
+    if (testVehicleId) await supabase.from('vans').delete().eq('id', testVehicleId);
   });
 
-  it('should create exactly one task on first sync', async () => {
-    // Sync defects
+  async function sync(comment: string) {
+    const { appOrigin } = await verifyDevelopmentAppTarget();
+    const { email, password } = getTestUser('admin');
+    const login = await fetch(appOrigin + '/api/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    expect(login.ok).toBe(true);
+    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
     const syncPayload = {
       inspectionId: testInspectionId,
       vehicleId: testVehicleId,
@@ -99,25 +108,25 @@ describeOrSkip('Inspection Defect Task Idempotency', () => {
           item_number: 4,
           item_description: 'Test Item for Idempotency',
           days: [1],
-          comment: 'Test defect comment',
+          comment,
           primaryInspectionItemId: testItemId,
         },
       ],
     };
 
-    await fetch(`${supabaseUrl.replace('supabase.co', 'supabase.co')}/rest/v1/rpc/sync-defect-tasks`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': supabaseKey,
-        'Authorization': `Bearer ${supabaseKey}`,
-      },
-      body: JSON.stringify(syncPayload),
-    });
+    try {
+      const result = await fetch(appOrigin + '/api/van-inspections/sync-defect-tasks', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
+        body: JSON.stringify(syncPayload),
+      });
+      expect(result.status).toBe(200);
+    } finally {
+      await fetch(appOrigin + '/api/auth/logout', { method: 'POST', headers: { cookie } });
+    }
+  }
 
-    // For now, call directly via supabase since we're testing the logic
-    // In real app, this goes through Next.js API route
-    
+  it('should create exactly one task on first sync', async () => {
+    await sync('Test defect comment');
     // Check tasks created
     const { data: tasks, error } = await supabase
       .from('actions')
@@ -140,9 +149,7 @@ describeOrSkip('Inspection Defect Task Idempotency', () => {
 
     const beforeCount = beforeTasks?.length || 0;
 
-    // In real implementation, a sync-defect-tasks call with updated comment
-    // would be made here. We verify the database logic matches.
-
+    await sync('Modified defect comment');
     // Verify count didn't increase
     const { data: afterTasks } = await supabase
       .from('actions')
@@ -152,8 +159,7 @@ describeOrSkip('Inspection Defect Task Idempotency', () => {
 
     expect(afterTasks).toHaveLength(beforeCount);
     
-    // Verify task was updated (if we ran the sync)
-    // This test verifies the logic - actual sync happens via endpoint
+    expect(afterTasks?.[0].id).toBe(beforeTasks?.[0].id);
   });
 
   it('should return locked defects for logged status', async () => {

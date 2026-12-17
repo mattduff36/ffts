@@ -1,6 +1,8 @@
 'use client';
 
 import { createContext, useContext, useId, useRef, useState, type ChangeEvent } from 'react';
+import { PhotoButton, PhotoRun } from './PhotoViewer';
+import { uploadWorkbookPhoto } from '@/lib/client/workbook-photos';
 import { Camera, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AnswerChoices, type AnswerOutcomes } from './AnswerChoices';
@@ -70,13 +72,17 @@ export function PhotoGallery({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const photos = galleryValue(value);
+  const run = useContext(PhotoRun);
   const setPending = useContext(MediaPendingContext);
   const live = useRef({ photos, onChange });
   live.current = { photos, onChange };
   async function add(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = '';
-    if (!files.length) return;
+    await addFiles(files);
+  }
+  async function addFiles(files: File[]) {
+    if (!files.length || busy || disabled) return;
     trackSiteUsageAction('workbook_photo_add');
     if (files.length + photos.length > maxGalleryPhotos) {
       setError('Choose up to ' + maxGalleryPhotos + ' photos per gallery.');
@@ -87,7 +93,14 @@ export function PhotoGallery({
     setError('');
     try {
       const added: GalleryPhoto[] = [];
-      for (const file of files) added.push(await preparePhoto(file));
+      for (const file of files) {
+        const p = await preparePhoto(file);
+        if (run) {
+          const x = await uploadWorkbookPhoto(run, p.id, file, p.src, 0);
+          if (x) p.src = x.thumbnail;
+        }
+        added.push(p);
+      }
       live.current.onChange([...live.current.photos, ...added]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read the photo. Please try again.');
@@ -97,19 +110,22 @@ export function PhotoGallery({
     }
   }
   return (
-    <fieldset className="min-w-0 space-y-3">
+    <fieldset
+      onPaste={(e) => {
+        const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
+        if (files.length && !disabled) {
+          e.preventDefault();
+          void addFiles(files);
+        }
+      }}
+      className="min-w-0 space-y-3"
+    >
       <legend className={labelClass}>{label}</legend>
       {photos.length > 0 && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {photos.map((p, index) => (
             <div key={p.id} className="min-w-0 space-y-2 rounded-lg border border-slate-700 p-2">
-              {/* User-supplied JPG data is private to this workbook. */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={p.src}
-                alt={p.caption || p.name}
-                className="h-36 w-full rounded object-contain bg-black/20"
-              />
+              <PhotoButton photos={photos} index={index} />
               <label className="block text-xs font-medium" htmlFor={id + p.id}>
                 Photo {index + 1} caption
               </label>
@@ -148,6 +164,28 @@ export function PhotoGallery({
       )}
       {!disabled && (
         <>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 mr-2"
+            disabled={busy}
+            onClick={async () => {
+              try {
+                const files: File[] = [];
+                for (const item of await navigator.clipboard.read()) {
+                  const type = item.types.find((k) => k.startsWith('image/'));
+                  if (type)
+                    files.push(new File([await item.getType(type)], 'Pasted image', { type }));
+                }
+                if (!files.length) throw Error();
+                await addFiles(files);
+              } catch {
+                setError('Copy an image and paste here, or choose Add photos.');
+              }
+            }}
+          >
+            Paste image
+          </Button>
           <input
             aria-label={label}
             ref={input}
@@ -219,41 +257,80 @@ interface FieldInputProps {
   hospitalOptions?: string[];
   outcomes?: AnswerOutcomes;
 }
-function HospitalInput({ field, value, onChange, options }: FieldInputProps & { options: string[] }) {
+function HospitalInput({
+  field,
+  value,
+  onChange,
+  options,
+}: FieldInputProps & { options: string[] }) {
   const id = useId();
   const text = textValue(value);
   const other = Boolean(text) && !options.includes(text);
   return (
     <div className="min-w-0 space-y-2">
-      <label className={labelClass} htmlFor={id}>{field.label}{field.required ? ' (required)' : ''}</label>
-      <select id={id} className={control} value={other ? 'Other' : text} onChange={(e) => onChange(e.target.value)}>
+      <label className={labelClass} htmlFor={id}>
+        {field.label}
+        {field.required ? ' (required)' : ''}
+      </label>
+      <select
+        id={id}
+        className={control}
+        value={other ? 'Other' : text}
+        onChange={(e) => onChange(e.target.value)}
+      >
         <option value="">Choose an answer</option>
-        {options.map((option) => <option key={option}>{option}</option>)}
+        {options.map((option) => (
+          <option key={option}>{option}</option>
+        ))}
         <option value="Other">Other</option>
       </select>
-      {other && <>
-        <label className={labelClass} htmlFor={id + '-other'}>Other A&E (required)</label>
-        <Input id={id + '-other'} className="min-h-11" maxLength={8000}
-          value={text === 'Other' ? '' : text}
-          onChange={(e) => onChange(e.target.value.trim() ? e.target.value : 'Other')} />
-      </>}
+      {other && (
+        <>
+          <label className={labelClass} htmlFor={id + '-other'}>
+            Other A&E (required)
+          </label>
+          <Input
+            id={id + '-other'}
+            className="min-h-11"
+            maxLength={8000}
+            value={text === 'Other' ? '' : text}
+            onChange={(e) => onChange(e.target.value.trim() ? e.target.value : 'Other')}
+          />
+        </>
+      )}
     </div>
   );
 }
 
 export function FieldInput(props: FieldInputProps) {
-  return <FieldFeedback fieldId={props.field.id}><FieldControl {...props} /></FieldFeedback>;
+  return (
+    <FieldFeedback fieldId={props.field.id}>
+      <FieldControl {...props} />
+    </FieldFeedback>
+  );
 }
 function FieldControl({ field, value, onChange, hospitalOptions, outcomes }: FieldInputProps) {
   const id = useId();
   const name = field.label + (field.required ? ' (required)' : '');
   const string = textValue(value);
   if (field.type === 'choice' || field.type === 'yesno')
-    return <AnswerChoices label={name} value={value}
-      options={field.type === 'yesno' ? ['Yes', 'No'] : (field.options ?? [])}
-      outcomes={outcomes} onChange={onChange} />;
-  if (field.type === 'text' && hospitalOptions?.length && ['nearest-ae', 'dailyHospital'].includes(field.id))
-    return <HospitalInput field={field} value={value} onChange={onChange} options={hospitalOptions} />;
+    return (
+      <AnswerChoices
+        label={name}
+        value={value}
+        options={field.type === 'yesno' ? ['Yes', 'No'] : (field.options ?? [])}
+        outcomes={outcomes}
+        onChange={onChange}
+      />
+    );
+  if (
+    field.type === 'text' &&
+    hospitalOptions?.length &&
+    ['nearest-ae', 'dailyHospital'].includes(field.id)
+  )
+    return (
+      <HospitalInput field={field} value={value} onChange={onChange} options={hospitalOptions} />
+    );
   if (field.type === 'signature')
     return <Signature field={field} value={value} onChange={onChange} />;
   if (field.type === 'photo')

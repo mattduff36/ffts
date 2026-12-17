@@ -1,4 +1,5 @@
 import 'server-only';
+import { showCurrentPhotos } from './workbook-photos';
 import type { FinanceDb } from './job-finance-db';
 import { managerOnly, PilotError, type Actor } from './workbooks-access';
 import { archiveWorkbookReport } from './workbooks-report';
@@ -164,6 +165,7 @@ export async function readPilot(db: FinanceDb, actor: Actor) {
   ).rows.map((r) =>
     actor.admin || (actor.manager && r.owner_id === actor.id) ? r.body : forCrew(r.body)
   );
+  await showCurrentPhotos(db, runs);
   const ids = runs.map((r) => r.id);
   const linked = (
     await db.query(

@@ -97,6 +97,7 @@ test('answer tiles, solo assessment, A&E and stopped work retain safety gates', 
     await expect(c.getByLabel('Nearest A&E today (required)', { exact: true })).toHaveValue(safetyDaily.dailyHospital);
     const changedLabel = 'Have risks or conditions changed since the survey? (required)';
     const changed = choices(c, changedLabel);
+    await expect(changed.getByRole('radio', { name: 'No', exact: true })).toBeEnabled({ timeout: 30000 });
     await changed.getByRole('radio', { name: 'No', exact: true }).focus();
     await c.keyboard.press('ArrowLeft');
     await expect(changed.getByRole('radio', { name: 'Yes', exact: true })).toBeChecked();

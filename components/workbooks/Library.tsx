@@ -1,4 +1,5 @@
 'use client';
+import { PanelLoader } from '@/components/ui/panel-loader';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Designer from './Designer';
 import type { WorkbookTemplate } from '@/lib/workbooks/template';
@@ -51,7 +52,7 @@ export function Library() {
     };
   }, [apply]);
   if (!templates)
-    return <p role={error ? 'alert' : 'status'}>{error || 'Loading the template library…'}</p>;
+    return error ? <p role="alert">{error}</p> : <PanelLoader message="Loading the template library..." />;
   return (
     <>
       {error && <p role="alert">{error}</p>}

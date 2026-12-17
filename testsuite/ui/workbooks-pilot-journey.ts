@@ -1,4 +1,7 @@
 import { expect as baseExpect, type Browser, type Page } from '@playwright/test';
+import pg from 'pg';
+import sharp from 'sharp';
+import { developmentPgOptions } from '../../lib/utils/development-pg-options';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { verifyDevelopmentAppTarget } from '../helpers/preflight';
@@ -85,7 +88,10 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     }
     await page.setViewportSize(original);
   }
+  const db = new pg.Client(developmentPgOptions(process.env));
+  let assignmentId: string | undefined;
   try {
+    await db.connect();
     const p = await admin.newPage(),
       c = await crew.newPage();
     p.setDefaultTimeout(45000);
@@ -157,15 +163,30 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
         .nth(i + 1)
         .fill(t);
     }
-    const picture = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=',
-      'base64'
-    );
+    const picture = await sharp({
+      create: { width: 600, height: 400, channels: 3, background: '#4c8262' },
+    }).png().toBuffer();
     await p
       .getByLabel('Item photographs', { exact: true })
       .first()
       .setInputFiles({ name: 'test-canopy.png', mimeType: 'image/png', buffer: picture });
     await p.getByLabel('Photo 1 caption').fill('Synthetic canopy evidence');
+    await btn(p, 'View photo 1').first().click();
+    const viewer = p.getByRole('dialog').filter({ has: p.getByLabel('Markup tool') });
+    await expect(viewer).toBeVisible();
+    await viewer.getByLabel('Markup tool').selectOption({ label: 'Pen' });
+    const photoCanvas = viewer.locator('canvas:visible').first();
+    await expect(photoCanvas).toBeVisible();
+    const area = (await photoCanvas.boundingBox())!;
+    await p.mouse.move(area.x + area.width * 0.2, area.y + area.height * 0.4);
+    await p.mouse.down();
+    await p.mouse.move(area.x + area.width * 0.7, area.y + area.height * 0.6, { steps: 15 });
+    await p.mouse.up();
+    await viewer.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(viewer.getByText('Saved to Workbook.', { exact: true })).toBeVisible();
+    await p.screenshot({ path: join(outputDir, '02-photo-markup.png'), animations: 'disabled' });
+    await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(viewer).toBeHidden();
     await frame(p, '02-site-survey');
     await btn(p, 'Next worksheet').click();
     const select = (l: string, v: string) =>
@@ -248,6 +269,17 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
         message: 'Assigned visit is visible to crew',
       })
       .toBe(true);
+    // A pack assignment does not staff the booking. Only staff this run's newly created pilot visit.
+    const booked = await db.query<{ id: string }>(
+      `INSERT INTO schedule_employee_assignments(job_id,visit_id,work_date,profile_id,assigned_by)
+       SELECT v.job_id, v.id, $2::date, r.assigned_to, r.owner_id
+       FROM workbooks_pilot.runs r JOIN schedule_visits v ON r.visit_id = v.id
+       WHERE r.id = $1 AND r.assigned_to = $3 AND r.owner_id = $4 AND r.body->>'title' = $5
+         AND r.site_id = 'ede60000-0000-4000-8000-000000000002'
+       ON CONFLICT DO NOTHING RETURNING id`,
+      [opened.id, visitDay, getTestUser('employee').userId, getTestUser('admin').userId, title]
+    );
+    assignmentId = booked.rows[0]?.id;
     await c.goto(entry, { waitUntil: 'domcontentloaded', timeout: 90000 });
     await expect(btn(c, 'Open day-of-work assessment')).toBeVisible({ timeout: 30000 });
     await expect(btn(c, 'Submit assessment')).toHaveCount(0);
@@ -298,7 +330,12 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     await answer('Working at height today?', 'No');
     await daily('Applicable generic risk assessments').fill('Site access');
     await daily('Applicable COSHH assessments or none').fill('None');
-    await answer('Any additional hazards today?', 'No');
+    await btn(c, 'Add risk').click();
+    await daily('Risk description 1').fill('Delivery vehicles');
+    await daily('Control measures 1').fill('Separate the pedestrian route');
+    await btn(c, 'Add another risk').click();
+    await daily('Risk description 2').fill('Loose gravel');
+    await daily('Control measures 2').fill('Use level access');
     await answer('Is it safe to proceed?', 'Yes');
     await answer('Rigging today?', 'Yes');
     await expect(daily('Estimated weight (kg)')).toBeVisible();
@@ -384,6 +421,10 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
       visitDate: visitDay,
       assignedTo: getTestUser('employee').userId,
     });
+    expect(final.answers._assessment[0]).toMatchObject({
+      hazard1: 'Delivery vehicles', control1: 'Separate the pedestrian route',
+      hazard2: 'Loose gravel', control2: 'Use level access',
+    });
     expect(final.quoteId).toBeTruthy();
     expect(final.visitId).toBeTruthy();
     expect(
@@ -458,7 +499,11 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     await frame(p, '06-follow-ups');
     return { id: opened.id, title, quoteRef: final.quoteRef, visitDate: visitDay };
   } finally {
-    await admin.close();
-    await crew.close();
+    try {
+      if (assignmentId) await db.query('DELETE FROM schedule_employee_assignments WHERE id=$1 AND profile_id=$2',
+        [assignmentId, getTestUser('employee').userId]);
+    } finally {
+      await Promise.all([db.end(), admin.close(), crew.close()]);
+    }
   }
 }

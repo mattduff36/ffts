@@ -49,18 +49,6 @@ export function dailyGroups(row: AnswerRow) {
   site('coshh', 'Applicable COSHH assessments or none');
 
   const hazards = group('Site hazards');
-  for (let i = 1; i <= 5; i++) {
-    if (
-      hazards(
-        'addRisk' + i,
-        i === 1 ? 'Any additional hazards today?' : 'Add hazard ' + i + '?',
-        'yesno'
-      ) !== 'Yes'
-    )
-      break;
-    hazards('hazard' + i, 'Hazard ' + i + ' – what to watch for');
-    hazards('control' + i, 'Hazard ' + i + ' – control measures', 'textarea');
-  }
   hazards('safeToday', 'Is it safe to proceed?', 'yesno', undefined, 'No');
 
   const rig = group('Rigging');
@@ -120,4 +108,28 @@ export function dailyGroups(row: AnswerRow) {
       operator('operatorSign' + i, 'Operator ' + i + ' signature', 'signature');
     }
   return groups;
+}
+
+// Preserve the original numbered keys in signed records and incomplete legacy drafts.
+const riskKey = /^(addRisk|hazard|control|riskPhoto|riskAction|riskId)([1-9]\d{0,5})$/;
+export function riskNumbers(row: AnswerRow): number[] {
+  const numbers = new Set<number>();
+  for (const [key, value] of Object.entries(row)) {
+    const match = riskKey.exec(key);
+    if (match && (match[1] !== 'addRisk' || value === 'Yes')) numbers.add(Number(match[2]));
+  }
+  return Array.from(numbers).sort((a, b) => a - b);
+}
+
+export function arrangeRisks(row: AnswerRow, order: number[]): AnswerRow {
+  const next = Object.fromEntries(Object.entries(row).filter(([key]) => !riskKey.test(key)));
+  order.forEach((n, index) => {
+    const suffix = index + 1;
+    next['addRisk' + suffix] = 'Yes';
+    for (const key of ['hazard', 'control', 'riskPhoto', 'riskAction', 'riskId']) {
+      if (n && row[key + n] !== undefined) next[key + suffix] = row[key + n];
+    }
+    next['riskId' + suffix] ??= crypto.randomUUID();
+  });
+  return next;
 }

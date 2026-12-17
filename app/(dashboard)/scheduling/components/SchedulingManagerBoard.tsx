@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -20,6 +21,7 @@ import {
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { pauseSoftRefresh } from '@/lib/client/soft-refresh';
+import { PilotAvailable } from '@/components/workbooks/PilotLink';
 import { SCHEDULING_PANEL_SAVED } from '@/lib/client/scheduling-panel-events';
 import { addMinutes, format, parseISO } from 'date-fns';
 import {
@@ -328,6 +330,7 @@ import { ScheduleTeamColoursProvider, ScheduleAssignmentTeamMarkers, ScheduleVis
 import { ProjectNumberFormDialog } from '@/app/(dashboard)/quotes/components/ProjectNumberFormDialog';
 import type { QuoteManagerOption, QuoteProjectNumber } from '@/app/(dashboard)/quotes/types';
 
+const BoardWorkspace = dynamic(() => import('@/components/scheduling-panels/BoardWorkspace').then(m=>m.BoardWorkspace));
 const QuoteCreationHost = dynamic(
   () => import('@/app/(dashboard)/quotes/components/QuoteCreationHost').then((module) => module.QuoteCreationHost),
   { ssr: false, loading: () => <div role="status" aria-live="polite">Loading quote form...</div> }
@@ -605,6 +608,8 @@ function DraggableQuoteCard({
 }
 
 interface ScheduledJobActionsProps {
+  workbook?: {stage:string;open:()=>void};
+  onWorkspace: () => void;
   job: ScheduleJob;
   visitDate: string;
   visit?: ScheduleVisit;
@@ -618,6 +623,8 @@ interface ScheduledJobActionsProps {
 }
 
 function ScheduledJobActions({
+  workbook,
+  onWorkspace,
   job,
   visitDate,
   visit,
@@ -646,7 +653,7 @@ function ScheduledJobActions({
             variant="ghost"
             className={cn('h-11 w-11 p-0 md:h-6 md:w-6', schedulingControlStyles.ghost)}
             aria-label={`Actions for ${job.job_reference}${visit ? ` visit ${visit.sequence_number}` : ''}`}
-            title={`Job and visit actions for ${job.job_reference}`}
+            title={`Job and visit actions for ${job.job_reference}${workbook ? ` · Workbook: ${workbook.stage}` : ''}`}
           >
             <MoreHorizontal className="h-4 w-4" />
           </Button>
@@ -667,6 +674,8 @@ function ScheduledJobActions({
             </span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          {workbook && <DropdownMenuItem onSelect={workbook.open}>Open workbook · {workbook.stage}</DropdownMenuItem>}
+          <DropdownMenuItem onSelect={onWorkspace}><Search />Job, contacts & workbooks</DropdownMenuItem>
           {visit ? (
             <>
               <DropdownMenuItem onSelect={onEditVisit} title="Edit visit times and details">
@@ -1973,6 +1982,28 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   const [quoteStage, setQuoteStage] =
     useState<ScheduleQuoteStage | 'projects' | 'all'>('all');
   const [quoteSearch, setQuoteSearch] = useState('');
+  const [workspace, setWorkspace] = useState<{job?:ScheduleJob;run?:string}|null>(null);
+  const workbookAccess = useContext(PilotAvailable);
+  const workbookIndex = useQuery({
+    queryKey:['scheduling-workbook-status', userId],
+    enabled:workbookAccess && Boolean(userId),
+    retry:false,
+    staleTime:60000,
+    gcTime:0,
+    queryFn:async ({signal})=>{
+      const response=await fetch('/api/scheduling/workspace',{cache:'no-store',signal});
+      if (!response.ok) throw new Error('Unable to load workbook statuses');
+      const {runs}=await response.json() as {runs:{id:string;quoteId:string|null;visitId:string|null;stage:string}[]};
+      const index=new Map<string,{id:string;stage:string}>();
+      for(const r of runs) {
+        if(r.visitId&&!index.has(r.visitId))index.set(r.visitId,{id:r.id,stage:r.stage});
+        if(r.quoteId&&!index.has(r.quoteId))index.set(r.quoteId,{id:r.id,stage:r.stage});
+      }
+      return index;
+    }
+  });
+  const [workspaceQuery, setWorkspaceQuery] = useState('');
+  const workspaceTrigger=useRef<HTMLButtonElement>(null);
   const [resourceSearch, setResourceSearch] = useState('');
   const [jobFilters, setJobFilters] = useQueryStates(
     {
@@ -2112,7 +2143,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   const backgroundRefreshBlocked = inFlightMutationKeys.size > 0
     || Boolean(draggedResource || draggedAssignment || draggedQuote || draggedVisit || draggedDayTeam)
     || quickAddOpen || jobDialogOpen || unavailabilityOpen || teamSettingsOpen
-    || quoteCreationOpen || projectCreationOpen || Boolean(pendingTeamRemoval);
+    || Boolean(workspace) || quoteCreationOpen || projectCreationOpen || Boolean(pendingTeamRemoval);
   useEffect(() => {
     if (backgroundRefreshBlocked) return pauseSoftRefresh();
   }, [backgroundRefreshBlocked]);
@@ -6210,8 +6241,11 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   function renderCalendarJobActions(job: ScheduleJob, date: string, visit?: ScheduleVisit) {
+    const linked=workbookAccess && (visit ? workbookIndex.data?.get(visit.id) : job.quote_id ? workbookIndex.data?.get(job.quote_id) : undefined);
     return (
       <ScheduledJobActions
+        workbook={linked ? {stage:linked.stage.replaceAll('-',' '),open:()=>{trackSiteUsageAction('workbook_open');setWorkspace({job,run:linked.id})}} : undefined}
+        onWorkspace={()=>setWorkspace({job})}
         job={job}
         visitDate={date}
         visit={visit}
@@ -6622,6 +6656,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
             <CardHeader className="shrink-0 py-2">
               <div className="flex items-center gap-1.5">
                 <CardTitle className="text-base">Resources</CardTitle>
+                <Button ref={workspaceTrigger} type="button" variant="outline" size="sm" className={schedulingControlStyles.outline+' ml-auto min-h-10'} onClick={()=>setWorkspace({})} aria-label="Find jobs, customers, quotes and workbooks"><Search className="h-4 w-4"/>Find</Button>
                 <ScheduleHelpHint
                   label="Resources help"
                   testId="schedule-resources-help"
@@ -7751,6 +7786,25 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
           </div>
         ) : null}
       </DragOverlay>
+
+      {workspace && <BoardWorkspace
+        userId={userId} jobs={board.jobs} initialJob={workspace.job} initialRun={workspace.run}
+        canQuotes={canCreateQuotes} canCustomers={canViewCustomers}
+        date={selectedDate} bookable={unscheduledQuotes.filter(q=>q.kind==='quote' && !q.optimistic).map(q=>q.id)}
+        onDate={date=>{setWorkspace(null); void setSelectedDate(date)}}
+        onBook={id=>{
+          const quote=unscheduledQuotes.find(q=>q.kind==='quote'&&q.id===id);
+          if(!quote)return;
+          setWorkspace(null);
+          void scheduleQuoteFromDate(quote,selectedDate);
+        }}
+        onAdd={()=>{setWorkspace(null);requestCreation('quick_add')}}
+        onEdit={job=>{setWorkspace(null);setJobDraft(null);setEditingJob(job);setJobDialogOpen(true)}}
+        onVisit={job=>{setWorkspace(null);openVisitEditor(job,selectedDate)}}
+        onClose={()=>{setWorkspace(null);if(workbookAccess)void workbookIndex.refetch()}}
+        returnFocus={()=>workspaceTrigger.current?.focus({preventScroll:true})}
+        query={workspaceQuery} onQuery={setWorkspaceQuery}
+      />}
 
       {visitTarget ? (
         <ScheduleVisitDialog

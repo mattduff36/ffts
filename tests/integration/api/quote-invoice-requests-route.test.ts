@@ -231,7 +231,11 @@ describe('POST /api/quotes/[id]/invoice-requests', () => {
     const updateRequest = vi.fn((_updates: Record<string, unknown>) => ({
       eq: vi.fn(() => ({
         eq: vi.fn(() => ({
-          eq: vi.fn().mockResolvedValue({ error: null }),
+          eq: vi.fn(() => ({
+            select: vi.fn(() => ({
+              maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'request-1' }, error: null }),
+            })),
+          })),
         })),
       })),
     }));
@@ -265,6 +269,7 @@ describe('POST /api/quotes/[id]/invoice-requests', () => {
         },
         invoiceRequests: [{
           id: 'request-1',
+          quote_id: 'quote-1',
           requested_amount: 50,
           requested_invoice_scope: 'partial',
           status: 'pending',

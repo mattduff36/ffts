@@ -1,5 +1,7 @@
 'use client';
 
+import { PanelLoader } from '@/components/ui/panel-loader';
+
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { ArrowLeft, Pencil, Plus } from 'lucide-react';
@@ -16,16 +18,16 @@ import { SiteContactSummary } from '@/app/(dashboard)/customers/components/SiteC
 const CustomerSiteFormDialog = dynamic(() => import('@/app/(dashboard)/customers/components/CustomerSiteFormDialog').then(module => module.CustomerSiteFormDialog));
 const QuotesPanel = dynamic(() => import('./QuotesPanel').then(module => module.QuotesPanel));
 
-export function CustomersPanel() {
+import { matchesCustomer } from './workspace-search';
+export function CustomersPanel({ initialId, create = false, renderJobs }: { initialId?: string; create?: boolean; renderJobs?:(id:string)=>React.ReactNode } = {}) {
   const list = usePanelList<Customer>('/api/customers', 'customers');
   const [search, setSearch] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [editor, setEditor] = useState<{ customer: Customer | null } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialId ?? null);
+  const [editor, setEditor] = useState<{ customer: Customer | null } | null>(create ? {customer:null} : null);
   const [siteOpen, setSiteOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const customer = list.items.find(item => item.id === selectedId);
-  const matches = list.items.filter(item => [item.company_name, item.short_name, item.contact_name, item.contact_email, item.postcode]
-    .filter(Boolean).join(' ').toLowerCase().includes(search.toLowerCase().trim()));
+  const matches = list.items.filter(item => matchesCustomer(search, item));
 
   async function save(data: CustomerFormData) {
     const id = editor?.customer?.id;
@@ -62,7 +64,7 @@ export function CustomersPanel() {
         <h3 className="font-semibold">Contact details</h3>
         <p>{[customer.contact_name, customer.contact_job_title].filter(Boolean).join(' - ') || 'No primary contact'}</p>
         {customer.contact_email && <p><a className="break-all text-brand-yellow" href={`mailto:${customer.contact_email}`}>{customer.contact_email}</a></p>}
-        {customer.contact_phone && <p>{customer.contact_phone}</p>}
+        {customer.contact_phone && <a className="text-brand-yellow" href={`tel:${customer.contact_phone}`}>{customer.contact_phone}</a>}
         <p className="whitespace-pre-line text-sm text-slate-300">{[customer.address_line_1, customer.address_line_2, customer.city, customer.county, customer.postcode].filter(Boolean).join('\n')}</p>
         {(customer.secondary_contacts || []).map(contact => <div key={contact.id} className="border-t border-slate-700 pt-2 text-sm">
           <p>{[contact.name, contact.job_title].filter(Boolean).join(' - ')}</p>
@@ -81,6 +83,7 @@ export function CustomersPanel() {
         </div>)}
         {!customer.sites?.length && <p className="text-sm text-slate-400">No sites yet.</p>}
       </section>
+      {renderJobs?.(customer.id)}
       <section className="space-y-3 border-t border-slate-700 pt-4">
         <Button variant="outline" onClick={() => setHistoryOpen(value => !value)}>{historyOpen ? 'Hide quotes & history' : 'Show quotes & history'}</Button>
         {historyOpen && <PanelAccess module="quotes"><QuotesPanel customerId={customer.id} history /></PanelAccess>}
@@ -91,7 +94,7 @@ export function CustomersPanel() {
         <Button className="bg-brand-yellow font-semibold text-slate-900 hover:bg-brand-yellow/90" onClick={() => setEditor({ customer: null })}><Plus className="mr-2 h-4 w-4" />Add Customer</Button>
       </div>
       <Input aria-label="Search customers" placeholder="Search customers or contacts..." value={search} onChange={event => setSearch(event.target.value)} className="border-slate-600 bg-slate-800" />
-      {list.loading && <p role="status">Loading customers...</p>}
+      {list.loading && <PanelLoader message="Loading customers…" />}
       <div className="space-y-2">{matches.map(item => <button key={item.id} type="button" onClick={() => setSelectedId(item.id)} className="w-full rounded-lg border border-slate-700 bg-slate-800/40 p-4 text-left hover:border-brand-yellow focus-visible:ring-2 focus-visible:ring-brand-yellow">
         <span className="block font-semibold">{item.company_name}</span>
         <span className="block break-words text-sm text-slate-400">{[item.contact_name, item.contact_email, item.postcode].filter(Boolean).join(' / ')}</span>

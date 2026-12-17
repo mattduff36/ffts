@@ -1,6 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderToStream } from '@react-pdf/renderer';
 import { WorkshopAttachmentPDF } from '@/lib/pdf/workshop-attachment-pdf';
+
+// Yoga loads bundled WebAssembly through a data URL. Decode in memory only.
+// All actual requests still go through the development-only fetch guard.
+beforeAll(() => {
+  const guarded = globalThis.fetch;
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const prefix = 'data:application/octet-stream;base64,';
+    if (typeof input === 'string' && input.startsWith(prefix + 'AGFzbQ')) {
+      const bytes = Buffer.from(input.slice(prefix.length), 'base64');
+      return Promise.resolve(new Response(new Uint8Array(bytes), { headers: { 'Content-Type': 'application/wasm' } }));
+    }
+    return guarded(input, init);
+  });
+});
+afterAll(() => { vi.restoreAllMocks(); });
 
 async function renderPdfByteLength(documentNode: ReturnType<typeof WorkshopAttachmentPDF>) {
   const stream = await renderToStream(documentNode);

@@ -597,6 +597,7 @@ function ProfilePageContent() {
         </TabsContent>
 
         <TabsContent value="settings" className="mt-0">
+          {overview.permission_summary.modules.some(m=>m.module_name==="scheduling"&&m.access_level>0)&&<StartPageChoice key={overview.profile.id} id={overview.profile.id} />}
           <Tabs
             value={activeSettingsTab}
             onValueChange={(value) => {
@@ -675,6 +676,17 @@ function ProfilePageContent() {
   );
 }
 
+function StartPageChoice({id}:{id:string}){
+  const key='ffts:openScheduling:'+id;
+  const [enabled,enable]=useState(()=>{try{return typeof window!=='undefined' && localStorage.getItem(key)==='yes'}catch{return false}});
+  const [error,setError]=useState(false);
+
+  return <label className="mb-4 flex min-h-12 items-center gap-3 rounded-lg border border-border p-3 text-sm">
+    <input type="checkbox" className="size-5 accent-brand-yellow" checked={enabled} onChange={e=>{try{localStorage.setItem(key,e.target.checked?'yes':'no');enable(e.target.checked);setError(false)}catch{setError(true)}}}/>
+    Open Scheduling after login on this device
+    {error&&<span role="alert">Browser storage unavailable.</span>}
+  </label>
+}
 export default function ProfilePage() {
   return (
     <NuqsClientAdapter>

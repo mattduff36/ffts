@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkbookRun } from '@/lib/workbooks/model';
-import { dailyDefaults } from '@/lib/workbooks/daily';
+import { arrangeRisks, dailyDefaults, riskNumbers } from '@/lib/workbooks/daily';
 import { createSheet, defaultSettings } from '@/lib/workbooks/outputs';
 import { joeTemplate } from '@/lib/workbooks/template';
 import { prepareWorkbookPatch } from '@/lib/workbooks/validation';
@@ -63,6 +63,39 @@ function run(stage: WorkbookRun['stage'], answers: WorkbookRun['answers']): Work
 }
 
 describe('Workbooks field answers', () => {
+  it('retains legacy and more than five risks, validates controls and keeps evidence out of customer reports', () => {
+    const sheet = run('assessment', {});
+    const row: Record<string, unknown> = { ...daily, addRisk1: 'Yes', hazard1: 'Tree', control1: 'Fence' };
+    for (let n = 2; n <= 7; n++) {
+      row['hazard' + n] = 'Custom risk ' + n;
+      row['control' + n] = 'Control ' + n;
+    }
+    row.riskAction7 = 'Area secured';
+    row.riskPhoto7 = [{ id: 'image', name: 'Evidence', caption: 'Fence', src: 'data:image/jpeg;base64,/9j/' }];
+    const save = (input: typeof row, submit = true) =>
+      prepareWorkbookPatch(sheet, { answers: { _assessment: [input] } }, submit);
+    expect(save({ ...row, control7: '  ' }).issues).toContainEqual(expect.objectContaining({ fieldId: 'control7' }));
+    expect(save({ ...row, control7: '' }, false).errors).toEqual([]);
+    expect(save({ ...row, riskPhoto7: ['unsafe'] }).errors.length).toBeGreaterThan(0);
+    const saved = save(row);
+    expect(saved.errors).toEqual([]);
+    const stored = saved.patch.answers!._assessment[0];
+    expect(riskNumbers(stored)).toHaveLength(7);
+    expect(stored.hazard1).toBe('Tree');
+    const reordered = arrangeRisks(stored, [7, 1]);
+    expect(reordered.hazard1).toBe('Custom risk 7');
+    expect(reordered.riskPhoto1).toEqual(row.riskPhoto7);
+    expect(reordered.control2).toBe('Fence');
+    expect(riskNumbers(reordered)).toHaveLength(2);
+    const updated = { ...sheet, ...saved.patch };
+    expect(JSON.stringify(createSheet(updated, defaultSettings, 'internal'))).toContain('Area secured');
+    expect(JSON.stringify(createSheet(updated, defaultSettings, 'customer'))).not.toContain('Custom risk 7');
+  });
+  it('requires controls for risks added on the job sheet before completion', () => {
+    const sheet = run('job-sheet', {});
+    const result = prepareWorkbookPatch(sheet, { answers: { _jobSheet: [{ hazard1: 'New risk' }] } }, true);
+    expect(result.issues).toContainEqual(expect.objectContaining({ fieldId: 'control1', sectionId: '_jobSheet' }));
+  });
   it('keeps a recorded risk on an active branch and removes hidden responses on changed branches', () => {
     const sheet = run('survey', {
       'site-assessment': [

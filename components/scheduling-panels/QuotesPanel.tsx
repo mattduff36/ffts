@@ -1,5 +1,7 @@
 'use client';
 
+import { PanelLoader } from '@/components/ui/panel-loader';
+
 import dynamic from 'next/dynamic';
 import { useEffect, useState, type ComponentProps } from 'react';
 import { Plus } from 'lucide-react';
@@ -22,12 +24,20 @@ const QuoteFormDialog = dynamic(() => import('@/app/(dashboard)/quotes/component
 const CustomerFormDialog = dynamic(() => import('@/app/(dashboard)/customers/components/CustomerFormDialog').then(module => module.CustomerFormDialog));
 type Metadata = Pick<ComponentProps<typeof QuoteFormDialog>, 'managerOptions' | 'approvers'>;
 
-export function QuotesPanel({ customerId, history = false }: { customerId?: string; history?: boolean }) {
+export function QuotesPanel({ customerId, history = false, initialId, edit }: { customerId?: string; history?: boolean; initialId?:string; edit?:boolean }) {
   const list = usePanelList<Quote>(`/api/quotes?include_summary=false${customerId ? `&customer_id=${encodeURIComponent(customerId)}` : ''}`, 'quotes');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
-  const [detailId, setDetailId] = useState<string | null>(null);
-  const [editor, setEditor] = useState<{ quote: Quote | null } | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(edit ? null : initialId ?? null);
+  const [editor, setEditor] = useState<{ quote: Quote | null } | null>(edit && !initialId ? {quote:null} : null);
+  const [pendingEdit, setPendingEdit] = useState(edit ? initialId : undefined);
+  useEffect(() => {
+    if (!pendingEdit || list.loading || list.error) return;
+    const quote = list.items.find(item=>item.id===pendingEdit);
+    setPendingEdit(undefined);
+    if (quote?.status==='draft' && quote.is_latest_version && quote.commercial_status==='open') setEditor({quote});
+    else toast.error('This draft is no longer editable.');
+  },[pendingEdit,list.items,list.loading,list.error]);
   const [acceptQuote, setAcceptQuote] = useState<Quote | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [managerOptions, setManagerOptions] = useState<QuoteManagerOption[]>([]);
@@ -67,7 +77,7 @@ export function QuotesPanel({ customerId, history = false }: { customerId?: stri
       </select>
     </div>
     {list.error && <div role="alert" className="rounded border border-amber-500/40 p-3 text-sm text-amber-200">{list.error.message} <Button variant="ghost" onClick={() => void list.refresh()}>Retry</Button></div>}
-    {list.loading && <p role="status">Loading quotes...</p>}
+    {list.loading && <PanelLoader message="Loading quotes…" />}
     <div className="space-y-2">{matches.map(quote => <article key={quote.id} className="flex items-start gap-2 rounded-lg border border-slate-700 bg-slate-800/40 p-3">
       <button type="button" onClick={() => setDetailId(quote.id)} className="min-w-0 flex-1 rounded text-left focus-visible:ring-2 focus-visible:ring-brand-yellow">
         <span className="flex flex-wrap items-center gap-2"><span className="font-semibold text-white">{quote.quote_reference}</span><Badge variant="outline" className={getQuoteStatusConfig(quote.status).color}>{getQuoteStatusConfig(quote.status).label}</Badge></span>
@@ -143,7 +153,7 @@ function QuoteEditor({ quote: initialQuote, customerId, onClose, onSaved }: {
     acknowledgeSuccess();
   }
   if (error) return <p role="alert">{error}</p>;
-  if (!ready || !metadata || customers.loading) return <p role="status">Loading quote editor...</p>;
+  if (!ready || !metadata || customers.loading) return <PanelLoader message="Loading quote editor…" />;
   return <>
     {customers.error && <p role="alert">{customers.error.message} <Button variant="ghost" onClick={() => void customers.refresh()}>Retry</Button></p>}
     <QuoteFormDialog open quote={quote} customers={customers.items} managerOptions={metadata.managerOptions} approvers={metadata.approvers} initialCustomerId={customerId}

@@ -1,5 +1,5 @@
 import { openSafety } from './safety';
-import { dailyGroups, leadDeclaration } from '@/lib/workbooks/daily';
+import { dailyGroups, leadDeclaration, riskNumbers } from '@/lib/workbooks/daily';
 import { z } from 'zod';
 import type { PilotEvent, WorkbookRun } from './model';
 import { activeAnswers } from './template';
@@ -299,7 +299,14 @@ export function findings(
     key: ['safety', c.visitId, c.date, c.fieldId].join('/'),
     detail: c.risk + ' · unresolved · ' + c.date,
   })) : [];
-  return [...safety, ...activeFields(run).flatMap(({ section, row, index, field, value }) => {
+  const risks = trigger === 'risk' ? ['_assessment', '_jobSheet'].flatMap((section) => {
+    const row = run.answers[section]?.[0] ?? {};
+    return riskNumbers(row).filter((n) => printable(row['hazard' + n]).trim()).map((n) => ({
+      key: section + '/risk/' + (row['riskId' + n] || n),
+      detail: (section === '_assessment' ? 'Visit risk ' : 'Work risk ') + n + ' · ' + printable(row['hazard' + n]).slice(0, 100),
+    }));
+  }) : [];
+  return [...safety, ...risks, ...activeFields(run).flatMap(({ section, row, index, field, value }) => {
     let match = false;
     if (trigger === 'answer') match = field.id === fieldId && matchesAnswer(value, answer);
     if (trigger === 'check') match = matchesAnswer(value, 'Check required');
@@ -404,6 +411,14 @@ export function createSheet(run: WorkbookRun, settings: PilotSettings, audience:
         });
     }
   }
+  function riskAnswers(row: Record<string, unknown>) {
+    return riskNumbers(row).flatMap((n) => [
+      ...textAnswer('Risk ' + n, row['hazard' + n]),
+      ...textAnswer('Control measures ' + n, row['control' + n]),
+      ...textAnswer('Action taken ' + n, row['riskAction' + n]),
+      ...(layout.photos ? photoAnswer('Risk photos ' + n, row['riskPhoto' + n]) : []),
+    ]);
+  }
   const assessment = run.answers._assessment?.[0];
   if (assessment && audience !== 'customer') {
     const answers = [
@@ -416,6 +431,7 @@ export function createSheet(run: WorkbookRun, settings: PilotSettings, audience:
       ['Wildlife observations', 'wildlifeNotes'],
       ['Acknowledged', 'acknowledged'],
     ].flatMap(([label, key]) => textAnswer(label, assessment[key]));
+    answers.push(...riskAnswers(assessment));
     for (const { fields } of dailyGroups(assessment)) {
       for (const field of fields) {
         if (field.type === 'signature') {
@@ -465,6 +481,7 @@ export function createSheet(run: WorkbookRun, settings: PilotSettings, audience:
     ];
     if (audience !== 'customer')
       answers.push(
+        ...riskAnswers(completed),
         ...textAnswer('Equipment used', completed.equipment),
         ...textAnswer('Office notes', completed.notes),
         ...textAnswer('Crew lead', completed.crewLead)

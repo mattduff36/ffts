@@ -350,6 +350,25 @@ describe('AttachmentHybridFormModal', () => {
     expect(noteResponse?.response_json).toMatchObject({ note: 'all four tyres' });
   });
 
+  it('resets just the attachment viewport and focuses the new heading in both directions', () => {
+    const onScrollPositionChange = vi.fn();
+    render(renderInspectionModal(existingInspectionResponses, { onScrollPositionChange }));
+    const area = screen.getByTestId('attachment-form-scroll-area');
+    for (const [button, heading] of [['Next Section', 'Declaration'], ['Previous Section', 'Inside Cab']]) {
+      area.scrollTop = 520;
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      expect(area.scrollTop).toBe(0);
+      expect(onScrollPositionChange).toHaveBeenLastCalledWith(0);
+      expect(screen.getByRole('heading', { name: heading })).toHaveFocus();
+    }
+  });
+
+  it('targets the missing field when completion switches sections', () => {
+    render(renderInspectionModal(existingInspectionResponses.slice(0, 1)));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Attachment' }));
+    expect(document.activeElement).toHaveAttribute('data-attachment-field', 'inspector_name');
+  });
+
   it('keeps the active section when existing responses refresh while open', async () => {
     const { rerender } = render(renderInspectionModal(existingInspectionResponses));
 

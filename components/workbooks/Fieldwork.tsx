@@ -1,4 +1,5 @@
 'use client';
+import { PanelLoader } from '@/components/ui/panel-loader';
 
 import { dailyDefaults } from '@/lib/workbooks/daily';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -17,6 +18,7 @@ import {
   visibleAnswers,
   type AnswerRow,
 } from '@/lib/workbooks/validation';
+import { PhotoRun } from './PhotoViewer';
 import { FieldInput, MediaPendingContext, control } from './FieldInputs';
 import { VisitWorksheet } from './VisitWorksheet';
 import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
@@ -338,15 +340,15 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
         ? (draft.answers._stop?.[0]?.requested === true ? 'Record unable to proceed' : 'Submit assessment')
         : 'Issue job sheet';
   return (
-    <MediaPendingContext.Provider value={(delta) => setPendingMedia((n) => Math.max(0, n + delta))}>
+    <PhotoRun.Provider value={run.id}><MediaPendingContext.Provider value={(delta) => setPendingMedia((n) => Math.max(0, n + delta))}>
       <WorkbookValidation.Provider value={{ issues, sectionId: run.stage === 'assessment' ? '_assessment' : '_jobSheet' }}>
       <section aria-label={heading} className="min-w-0 space-y-5">
         {leaveDialog}
         {!frozen && !privateDraft.ready && (
-          <p role={privateDraft.error ? 'alert' : 'status'}>
-            {privateDraft.error || 'Opening your private draft…'}
+          <div>
+            {privateDraft.error ? <p role="alert">{privateDraft.error}</p> : <PanelLoader message="Opening your private draft..." />}
             {privateDraft.error && <Button variant="outline" onClick={() => void privateDraft.load()}>Retry opening draft</Button>}
-          </p>
+          </div>
         )}
         {privateDraft.recovery && (
           <div className="space-y-3 rounded-md border border-slate-700 p-3" role="status">
@@ -626,6 +628,6 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
         {errors.length > 0 && <p className="text-sm text-red-300">Not submitted. Resolve {issues.length || errors.length} highlighted issue(s) above and try again.</p>}
       </section>
       </WorkbookValidation.Provider>
-    </MediaPendingContext.Provider>
+    </MediaPendingContext.Provider></PhotoRun.Provider>
   );
 }

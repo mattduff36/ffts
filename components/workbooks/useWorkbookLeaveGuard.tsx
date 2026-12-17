@@ -62,6 +62,7 @@ export function useWorkbookLeaveGuard({
     const navigate = (event: Event) => {
       const next = event as BrowserNavigateEvent;
       if (!live.current.dirty || bypass.current || !next.cancelable || !next.canIntercept || next.hashChange) return;
+      if (next.destination.url.startsWith('blob:') || (next.navigationType === 'replace' && next.destination.url === location.href)) return;
       next.preventDefault();
       prompt(() => {
         if (next.navigationType === 'traverse' && next.destination.key && navigation?.traverseTo)

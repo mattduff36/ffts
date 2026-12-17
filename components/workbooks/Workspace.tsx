@@ -1,4 +1,6 @@
 'use client';
+import { PageLoader } from '@/components/ui/page-loader';
+import { PanelLoader } from '@/components/ui/panel-loader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, FileBarChart2, Workflow, Bell } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
@@ -16,10 +18,10 @@ import type { WorkbookTemplate } from '@/lib/workbooks/template';
 import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 import { requestWorkbookNavigation } from './useWorkbookLeaveGuard';
 const Outputs = dynamic(() => import('./Outputs'), {
-  loading: () => <p role="status">Opening reports…</p>,
+  loading: () => <PanelLoader message="Opening reports…" />,
 });
 const Fieldwork = dynamic(() => import('./Fieldwork'), {
-  loading: () => <p role="status">Opening worksheet…</p>,
+  loading: () => <PanelLoader message="Opening worksheet…" />,
 });
 interface State {
   admin: boolean;
@@ -33,15 +35,15 @@ interface State {
   settings: PilotSettings;
   settingsVersion: number;
 }
-export function Workspace({ manager, userId }: { manager: boolean; userId: string }) {
+export function Workspace({ manager, userId, context }: { manager: boolean; userId: string; context?: {run?:string;quote?:string;site?:string;create?:boolean} }) {
   const query = useSearchParams();
-  const [tab, setTab] = useState(query.get('view') || 'work'),
+  const [tab, setTab] = useState((context ? null : query.get('view')) || 'work'),
     [data, setData] = useState<State | null>(null),
     [templates, setTemplates] = useState<WorkbookTemplate[]>([]);
-  const [selected, setSelected] = useState(query.get('run') || ''),
+  const [selected, setSelected] = useState((context ? context.run : query.get('run')) || ''),
     [newForm, setNewForm] = useState(false),
     [title, setTitle] = useState(''),
-    [site, setSite] = useState(query.get('site') || ''),
+    [site, setSite] = useState((context ? context.site : query.get('site')) || ''),
     [template, setTemplate] = useState('');
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -64,6 +66,20 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
   useEffect(() => {
     refresh().catch((e) => setError(e.message));
   }, [refresh, tab]);
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (!manager || !context?.create || !data || started) return;
+    setStarted(true);
+    void act(async () => {
+      if (context.quote || context.site) {
+        const resolved = await command('/api/workbooks/context', { site:context.site, quote:context.quote });
+        setSite(resolved.site);
+        await refresh();
+      }
+      setCreateId(crypto.randomUUID());
+      setNewForm(true);
+    });
+  }, [manager,context,data,started,refresh]);
   const run = data?.runs.find((r) => r.id === selected);
   const assessmentVisit =
     run?.stage === 'assessment' && run.visitId && run.visitDate && run.assignedTo
@@ -74,8 +90,8 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
   const focusHandover = useCallback((heading: HTMLHeadingElement | null) => {
     heading?.focus();
   }, []);
-  const contextQuote = query.get('quote'),
-    contextSite = query.get('site');
+  const contextQuote = (context ? context.quote : query.get('quote')),
+    contextSite = (context ? context.site : query.get('site'));
   const visible =
     data?.runs.filter(
       (r) =>
@@ -110,6 +126,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
       setBusy(false);
     }
   }
+  if (!context && !data && !error) return <PageLoader message="Loading workbooks..." />;
   const nav = [
     { id: 'work', label: 'Field work', icon: ClipboardList },
     { id: 'actions', label: 'Follow-ups', icon: Bell },
@@ -157,7 +174,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
       {tab === 'designer' && manager ? (
         <Library />
       ) : !data ? (
-        <p role="status">Loading workbooks…</p>
+        error ? null : <PanelLoader message="Loading workbooks..." />
       ) : tab === 'reports' ? (
         <Outputs
           events={data.events}

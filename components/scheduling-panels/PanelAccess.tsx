@@ -1,5 +1,7 @@
 'use client';
 
+import { PanelLoader } from '@/components/ui/panel-loader';
+
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { SensitiveModuleGate, SensitiveModuleSessionManager, useSensitiveModuleAccess } from '@/components/security/SensitiveModuleGate';
 import { usePermissionCheck } from '@/lib/hooks/usePermissionCheck';
@@ -40,7 +42,7 @@ export function PanelAccess({ module, children }: { module: SchedulingPanelModul
     return () => window.clearTimeout(timer);
   }, [expiresAt, refresh]);
 
-  if (permission.loading || access.loading) return <p role="status">Checking {module} access...</p>;
+  if (permission.loading || access.loading) return <PanelLoader message={`Checking ${module} access…`} />;
   if (!permission.hasPermission || denied) return <p role="alert">You do not have access to {module}.</p>;
   if (expired || !access.canAccess) return <SensitiveModuleGate moduleLabel={module === 'quotes' ? 'Quotes' : 'Customers'} access={{ ...access, canAccess: false, unlock: async pin => { const unlocked = await access.unlock(pin); if (unlocked) setExpired(false); return unlocked; } }} />;
 

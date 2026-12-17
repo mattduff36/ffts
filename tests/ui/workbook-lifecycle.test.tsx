@@ -10,7 +10,7 @@ import { focusWorkbookControl, restoreWorkbookScroll } from '@/lib/client/workbo
 import type { WorkbookRun } from '@/lib/workbooks/model';
 import { incompleteJob } from '@/lib/workbooks/job-results';
 
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/workbooks', useSearchParams: () => new URLSearchParams() }));
 const api = vi.hoisted(() => ({ command: vi.fn(), deviceSave: vi.fn(), deviceRead: vi.fn(), deviceDelete: vi.fn() }));
 vi.mock('@/components/workbooks/Library', () => ({
   command: api.command,

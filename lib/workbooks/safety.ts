@@ -120,7 +120,7 @@ export function prepareSafety(
     const source = before[field.id] === field.stop ? before : assessment;
     const context = Object.fromEntries(Object.entries(source).filter(([key]) =>
       ['conditions', 'risks', 'controls', 'dailyAccess', 'dailyHospital', 'dailyWelfare'].includes(key) ||
-      /^(hazard|control)\d+$/.test(key)));
+      /^(hazard|control|riskAction)\d+$/.test(key)));
     check.history.push({ kind: 'failed', by: actor ?? '', at, answer: field.stop, context });
   }
   const activeFields = dailyGroups(assessment).flatMap((g) => g.fields);

@@ -1,5 +1,5 @@
 import { prepareSafety, openSafety, safetyRowId } from './safety';
-import { dailyGroups } from '@/lib/workbooks/daily';
+import { dailyGroups, riskNumbers } from '@/lib/workbooks/daily';
 import type { WorkbookRun } from './model';
 import { incompleteJob, isJobResult, readyToInvoice } from './job-results';
 import { isVisible, activeAnswers, type Field } from './template';
@@ -243,6 +243,26 @@ function checkRow(input: unknown, fields: string[], errors: string[], report: Re
   return result;
 }
 
+function collectRisks(input: AnswerRow, target: AnswerRow, advance: boolean, report: ReportIssue) {
+  for (const n of riskNumbers(input)) {
+    target['addRisk' + n] = 'Yes';
+    const id = input['riskId' + n];
+    if (safeId(id)) target['riskId' + n] = id;
+    for (const [prefix, label] of [['hazard', 'description'], ['control', 'control measures'], ['riskAction', 'action taken']]) {
+      const key = prefix + n;
+      const value = input[key];
+      if (value !== undefined && !safeText(value)) report('Invalid ' + label + ' for risk ' + n + '.', key);
+      else if (present(value)) target[key] = value;
+      else if (advance && prefix !== 'riskAction') report('Enter ' + label + ' for risk ' + n + '.', key);
+    }
+    const key = 'riskPhoto' + n;
+    if (input[key] !== undefined) {
+      if (validPhotos(input[key])) target[key] = input[key];
+      else report('Check the photos for risk ' + n + '.', key);
+    }
+  }
+}
+
 export function prepareWorkbookPatch(
   run: WorkbookRun,
   patch: Partial<WorkbookRun>,
@@ -321,6 +341,7 @@ export function prepareWorkbookPatch(
       if (!row.signature) report('Capture the visit lead signature.', 'signature');
     }
     const daily = input._assessment?.[0] ?? {};
+    collectRisks(daily, row, advance, report);
     for (const { fields } of dailyGroups(daily)) {
       for (const field of fields) {
         const value = daily[field.id];
@@ -392,6 +413,7 @@ export function prepareWorkbookPatch(
       ],
       errors, report
     );
+    collectRisks(input._jobSheet?.[0] ?? {}, row, advance, report);
     const outcome = patch.outcome ?? run.outcome;
     if (
       outcome &&

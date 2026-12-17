@@ -58,7 +58,7 @@ const SchedulingNavPanel = dynamic(() => import('@/components/scheduling-panels/
 export function SidebarNav({ open, onToggle }: SidebarNavProps) {
   const workbooksAvailable = useContext(PilotAvailable);
   const pathname = usePathname();
-  const [schedulingPanel, setSchedulingPanel] = useState<SchedulingPanelModule | null>(null);
+  const [schedulingPanel, setSchedulingPanel] = useState<SchedulingPanelModule | 'workbooks' | null>(null);
   const panelTriggerRef = useRef<HTMLAnchorElement | null>(null);
   const { profile, isAdmin, isManager, effectiveRole, isViewingAs, isActualSuperAdmin } = useAuth();
   const { tabletModeEnabled } = useTabletMode();

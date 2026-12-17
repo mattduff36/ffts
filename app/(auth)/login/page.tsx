@@ -32,7 +32,7 @@ interface WebAuthnOptionsResponse {
 }
 
 interface AuthResponsePayload {
-  profile?: { must_change_password?: boolean | null };
+  profile?: { id?:string; must_change_password?: boolean | null };
   error?: string;
 }
 
@@ -82,6 +82,7 @@ export default function LoginPage() {
         : new URL(window.location.href).searchParams.get('redirect');
     if (isSafeRedirectTarget(redirectTarget)) return redirectTarget;
 
+    try { if(payload?.profile?.id && localStorage.getItem('ffts:openScheduling:'+payload.profile.id)==='yes')return '/scheduling' }catch { /* storage may be disabled */ }
     return '/dashboard';
   }
 

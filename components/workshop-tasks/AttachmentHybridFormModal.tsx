@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from 'react';
 import Image from 'next/image';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
@@ -463,7 +463,7 @@ export function AttachmentHybridFormModal({
     if (saving || readOnly) return false;
     const invalidField = markComplete ? findFirstInvalidRequired(sections, responses) : null;
     if (invalidField) {
-      setActiveSectionKey(invalidField.sectionKey);
+      showSection(invalidField.sectionKey, invalidField.fieldKey);
       toast.error(`Complete required field: ${invalidField.label}`);
       return false;
     }
@@ -497,13 +497,33 @@ export function AttachmentHybridFormModal({
     await saveAttachment({ markComplete });
   }
 
+  // Only deliberate section changes move the viewport. Reopening retains the saved position.
+  const [jump, setJump] = useState<{ section: string; field?: string } | null>(null);
+  function showSection(section: string, field?: string) {
+    setActiveSectionKey(section);
+    setJump({ section, field });
+  }
+  useLayoutEffect(() => {
+    if (!jump || jump.section !== activeSectionKey) return;
+    const area = mainScrollAreaRef.current;
+    if (area) {
+      const field = jump.field && Array.from(area.querySelectorAll<HTMLElement>('[data-attachment-field]'))
+        .find((node) => node.dataset.attachmentField === jump.field);
+      const target = field || area.querySelector('h3');
+      target?.focus({ preventScroll: true });
+      area.scrollTop = field ? Math.max(0, field.offsetTop - 12) : 0;
+      onScrollPositionChange?.(area.scrollTop);
+    }
+    setJump(null);
+  }, [activeSectionKey, jump, onScrollPositionChange]);
+
   function navigateSection(direction: 'next' | 'previous') {
     if (!activeSection) return;
     const currentIndex = sections.findIndex((section) => section.section_key === activeSection.section_key);
     if (currentIndex < 0) return;
     const nextIndex = direction === 'next' ? currentIndex + 1 : currentIndex - 1;
     if (nextIndex < 0 || nextIndex >= sections.length) return;
-    setActiveSectionKey(sections[nextIndex].section_key);
+    showSection(sections[nextIndex].section_key);
   }
 
   function handleMainScroll(event: UIEvent<HTMLDivElement>) {
@@ -807,8 +827,8 @@ export function AttachmentHybridFormModal({
       open={open}
       onOpenChange={handleDialogOpenChange}
     >
-      <DialogContent className="max-w-6xl max-h-[92vh] p-0 overflow-hidden border border-workshop/30 shadow-2xl bg-gradient-to-b from-workshop/5 via-background to-background [&>button]:hidden">
-        <div className="px-4 py-3 border-b border-border/80 bg-gradient-to-r from-workshop/10 via-background to-background">
+      <DialogContent className="flex flex-col gap-0 max-w-6xl h-[92dvh] p-0 overflow-hidden border border-workshop/30 shadow-2xl bg-gradient-to-b from-workshop/5 via-background to-background [&>button]:hidden">
+        <div className="max-h-[26dvh] shrink-0 overflow-auto px-4 py-3 border-b border-border/80 bg-gradient-to-r from-workshop/10 via-background to-background">
           <div className="flex items-start justify-between gap-3">
             <DialogHeader>
               <DialogTitle>{templateName}</DialogTitle>
@@ -881,18 +901,18 @@ export function AttachmentHybridFormModal({
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] min-h-0 flex-1">
-          <aside className="border-r border-border bg-workshop/5">
-            <ScrollArea className="h-[62vh]">
-              <div className="p-3 space-y-2">
+        <div className="grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-rows-1 md:grid-cols-[280px_minmax(0,1fr)] min-h-0 flex-1">
+          <aside className="min-h-0 min-w-0 border-r border-border bg-workshop/5">
+            <ScrollArea className="md:h-full">
+              <div className="flex gap-2 p-2 md:flex-col md:p-3">
                 {sections.map((section) => {
                   const stats = sectionStats(section);
                   const isActive = activeSection?.section_key === section.section_key;
                   return (
                     <button
                       key={section.id}
-                      onClick={() => setActiveSectionKey(section.section_key)}
-                      className={`w-full rounded-lg border p-3 text-left transition ${
+                      onClick={() => showSection(section.section_key)}
+                      className={`min-h-11 shrink-0 rounded-lg border p-2 text-left md:w-full md:p-3 transition ${
                         isActive
                           ? 'border-workshop bg-workshop/15 shadow-md ring-1 ring-workshop/25'
                           : 'border-border bg-background/90 shadow-sm hover:border-workshop/40 hover:shadow'
@@ -911,10 +931,10 @@ export function AttachmentHybridFormModal({
             </ScrollArea>
           </aside>
 
-          <main className="min-h-0">
+          <main className="min-h-0 min-w-0">
             <ScrollArea
               ref={mainScrollAreaRef}
-              className="h-[62vh]"
+              className="h-full"
               onScroll={handleMainScroll}
               data-testid="attachment-form-scroll-area"
             >
@@ -922,7 +942,7 @@ export function AttachmentHybridFormModal({
                 <div className="p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-lg font-semibold text-foreground">{activeSection.title}</h3>
+                      <h3 tabIndex={-1} className="text-lg font-semibold text-foreground">{activeSection.title}</h3>
                       {activeSection.description && (
                         <p className="text-sm text-muted-foreground mt-1">{activeSection.description}</p>
                       )}
@@ -937,7 +957,7 @@ export function AttachmentHybridFormModal({
                             toast.success('All required fields are completed.');
                             return;
                           }
-                          setActiveSectionKey(invalidField.sectionKey);
+                          showSection(invalidField.sectionKey, invalidField.fieldKey);
                           toast.info(`Next required field: ${invalidField.label}`);
                         }}
                       >
@@ -947,7 +967,7 @@ export function AttachmentHybridFormModal({
                   </div>
 
                   {activeSection.fields.map((field) => (
-                    <div key={field.id} className="rounded-xl border border-border bg-background/95 shadow-sm p-4">
+                    <div key={field.id} tabIndex={-1} data-attachment-field={field.field_key} className="rounded-xl border border-border bg-background/95 shadow-sm p-4">
                       {renderField(activeSection, field)}
                     </div>
                   ))}
@@ -962,7 +982,7 @@ export function AttachmentHybridFormModal({
         {!readOnly && (
           <>
             {tabletModeEnabled ? (
-              <div className="px-5 pb-4">
+              <div className="max-h-[29dvh] shrink-0 overflow-auto px-5 pb-4">
                 <TabletActionBar
                   statusText={`${completedRequired}/${totalRequired} required complete`}
                   tertiaryAction={{
@@ -986,7 +1006,7 @@ export function AttachmentHybridFormModal({
                 />
               </div>
             ) : (
-              <DialogFooter className="px-5 py-4 border-t border-border">
+              <DialogFooter className="max-h-[29dvh] shrink-0 flex-row flex-wrap overflow-auto px-3 py-2 border-t border-border">
                 <Button variant="outline" onClick={discardDraftAndClose} disabled={saving}>
                   {isDirty ? 'Discard Changes' : 'Cancel'}
                 </Button>
@@ -1018,7 +1038,7 @@ export function AttachmentHybridFormModal({
         )}
 
         {readOnly && (
-          <DialogFooter className="px-5 py-4 border-t border-border">
+          <DialogFooter className="max-h-[29dvh] shrink-0 flex-row flex-wrap overflow-auto px-3 py-2 border-t border-border">
             {canUndoComplete && onUndoComplete && (
               <Button
                 variant="outline"

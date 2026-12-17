@@ -2,7 +2,9 @@
 
 import { SafetyFollowup } from './SafetyFollowup';
 import { currentSafety, failedSafetyFields } from '@/lib/workbooks/safety';
-import { dailyGroups, leadDeclaration } from '@/lib/workbooks/daily';
+import { PhotoButton } from './PhotoViewer';
+import { Button } from '@/components/ui/button';
+import { arrangeRisks, dailyGroups, leadDeclaration, riskNumbers } from '@/lib/workbooks/daily';
 import { CalendarDays, FileCheck2 } from 'lucide-react';
 import type { WorkbookRun } from '@/lib/workbooks/model';
 import {
@@ -66,14 +68,9 @@ export function SurveyEvidence({ run }: { run: WorkbookRun }) {
                         <dd className="break-words text-sm">
                           {f.type === 'photo' ? (
                             <div className="flex flex-wrap gap-2">
-                              {galleryValue(row[f.id]).map((p) => (
+                              {galleryValue(row[f.id]).map((p, index) => (
                                 <figure key={p.id}>
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={p.src}
-                                    alt={p.caption || p.name}
-                                    className="h-20 max-w-32 rounded object-contain"
-                                  />
+                                  <PhotoButton photos={galleryValue(row[f.id])} index={index} small />
                                   {p.caption && <figcaption>{p.caption}</figcaption>}
                                 </figure>
                               ))}
@@ -124,6 +121,47 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
   }
   const key = assessment ? '_assessment' : '_jobSheet';
   const row = run.answers[key]?.[0] ?? {};
+  const numbers = riskNumbers(row);
+  function applyRisks(next: AnswerRow) {
+    trackSiteUsageAction('workbook_risk_edit');
+    const updated = assessment ? clearSignatures(next) : { ...next };
+    if (!assessment) delete updated.signature;
+    onChange({ answers: { ...run.answers, [key]: [updated] }, outcome: run.outcome });
+  }
+  function reorder(from: number, to: number) {
+    const order = [...numbers];
+    order.splice(to, 0, ...order.splice(from, 1));
+    applyRisks(arrangeRisks(row, order));
+  }
+  const risks = (
+    <section aria-label="Additional risks" className="min-w-0 space-y-3">
+      <h3 className="font-semibold">{assessment ? 'Additional risks today' : 'Risks identified during work'}</h3>
+      <p className="text-sm text-slate-300">Record each risk separately. Enter one control measure per line.</p>
+      {numbers.map((n, i) => (
+        <fieldset key={textValue(row['riskId' + n]) || n} className="min-w-0 space-y-3 rounded-lg border border-slate-700 bg-slate-950/40 p-3">
+          <legend className="px-1 font-medium">Risk {n}</legend>
+          {([['hazard', 'Risk description', 'textarea'], ['control', 'Control measures', 'textarea'],
+            ['riskAction', 'Action taken or resolution', 'textarea'], ['riskPhoto', 'Risk photos', 'photo']] as const).map(([prefix, label, type]) => (
+            <FieldInput key={prefix} field={{ id: prefix + n, label: label + ' ' + n, type,
+              required: prefix === 'hazard' || prefix === 'control' }}
+              value={row[prefix + n]} onChange={(value) => applyRisks({ ...row, [prefix + n]: value })} />
+          ))}
+          {!disabled && <div className="flex flex-wrap gap-2">
+            {i > 0 && <Button type="button" variant="outline" className="min-h-11" aria-label={'Move risk ' + n + ' up'} onClick={() => reorder(i, i - 1)}>Move up</Button>}
+            {i < numbers.length - 1 && <Button type="button" variant="outline" className="min-h-11" aria-label={'Move risk ' + n + ' down'} onClick={() => reorder(i, i + 1)}>Move down</Button>}
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => {
+              if (window.confirm('Remove risk ' + n + ' and its photos from this draft?'))
+                applyRisks(arrangeRisks(row, numbers.filter((id) => id !== n)));
+            }}>Remove risk {n}</Button>
+          </div>}
+        </fieldset>
+      ))}
+      {!disabled && <Button className="min-h-11" variant="outline" type="button"
+        onClick={() => applyRisks(arrangeRisks(row, [...numbers, 0]))}>
+        {numbers.length ? 'Add another risk' : 'Add risk'}
+      </Button>}
+    </section>
+  );
   const setRow = (id: string, value: unknown) => {
     if (assessment && (['changed', 'risks', 'controls', 'safeToday', 'rigging', 'terrain', 'water', 'riskDocs', 'coshh'].includes(id)
       || /^(addRisk|hazard|control)\d+$/.test(id))) trackSiteUsageAction('workbook_risk_edit');
@@ -275,6 +313,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
               <fieldset key={title} className="min-w-0 space-y-4 border-t border-slate-700 pt-4">
                 <legend className="pr-3 font-semibold">{title}{issues.some((issue) => issue.sectionId === '_assessment' && fields.some((field) => field.id === issue.fieldId)) ?
                   ` (${issues.filter((issue) => issue.sectionId === '_assessment' && fields.some((field) => field.id === issue.fieldId)).length} errors)` : ''}</legend>
+                {title === 'Site hazards' && risks}
                 {fields.map((field) => (
                   <FieldInput
                     key={field.id}
@@ -307,6 +346,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
           </details>
         ) : (
           <>
+            {risks}
             {items.length > 0 && (
               <section className="space-y-3" aria-label="Work item results">
                 <h3 className="font-semibold">Work item results</h3>

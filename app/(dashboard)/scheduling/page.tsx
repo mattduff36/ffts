@@ -1,6 +1,6 @@
 'use client';
 
-import {PilotLink} from '@/components/workbooks/PilotLink';
+import { VisitWorkbooksButton } from '@/components/scheduling-panels/SchedulingNavPanel';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CalendarDays, RefreshCw } from 'lucide-react';
@@ -81,7 +81,7 @@ export default function SchedulingPage() {
             )}
           </CardContent>
         </Card>
-      <PilotLink>Visit workbooks</PilotLink>
+      <VisitWorkbooksButton/>
     </AppPageShell>
     );
   }
@@ -181,7 +181,7 @@ export default function SchedulingPage() {
           </Card>
         </>
       )}
-      <PilotLink>Visit workbooks</PilotLink>
+      <VisitWorkbooksButton/>
     </AppPageShell>
   );
 }

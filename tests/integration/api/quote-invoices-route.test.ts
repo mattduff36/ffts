@@ -21,6 +21,11 @@ const {
   mockRenderConfiguredQuoteEmailTemplate: vi.fn(),
 }));
 
+const { financeQuery } = vi.hoisted(() => ({ financeQuery: vi.fn() }));
+vi.mock('@/lib/server/job-finance-db', () => ({
+  withFinanceDb: (work: (db: { query: typeof financeQuery }) => unknown) => work({ query: financeQuery }),
+}));
+
 vi.mock('@/lib/supabase/server', () => ({
   createClient: mockCreateClient,
 }));
@@ -51,6 +56,7 @@ vi.mock('@/lib/server/quote-email-templates', () => ({
 describe('POST /api/quotes/[id]/invoices', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAppendQuoteTimelineEvent.mockResolvedValue(undefined);
     mockCreateAdminClient.mockReturnValue({});
     mockGetQuoteInvoiceNotificationRecipientIds.mockResolvedValue([]);
     mockCanManageQuoteSage.mockResolvedValue(true);
@@ -229,46 +235,19 @@ describe('POST /api/quotes/[id]/invoices', () => {
 
   it('records actual invoices without overwriting the operational quote status', async () => {
     const { POST } = await import('@/app/api/quotes/[id]/invoices/route');
-    const quoteUpdate = vi.fn((_updates: Record<string, unknown>) => ({
-      eq: vi.fn().mockResolvedValue({ error: null }),
-    }));
-
-    mockCreateClient.mockResolvedValue({
-      auth: {
-        getUser: vi.fn().mockResolvedValue({
-          data: { user: { id: 'user-1' } },
-          error: null,
-        }),
-      },
-      from: vi.fn((table: string) => {
-        if (table === 'quote_invoices') {
-          return {
-            insert: vi.fn(() => ({
-              select: vi.fn(() => ({
-                single: vi.fn().mockResolvedValue({
-                  data: {
-                    id: 'invoice-1',
-                    invoice_number: 'INV-004',
-                    invoice_date: '2026-03-24',
-                    amount: 50,
-                    comments: null,
-                    created_at: '2026-03-24T09:00:00.000Z',
-                  },
-                  error: null,
-                }),
-              })),
-            })),
-          };
-        }
-
-        if (table === 'quotes') {
-          return {
-            update: quoteUpdate,
-          };
-        }
-
-        throw new Error(`Unexpected table ${table}`);
-      }),
+    // Exercise the real finance persistence logic against a synthetic transaction.
+    financeQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT coalesce(quote_thread_id')) return { rows: [{ quote_thread_id: 'thread-1' }] };
+      if (sql.includes('FOR UPDATE')) return { rows: [{ id: 'quote-1' }] };
+      if (sql.startsWith('SELECT total,is_latest_version')) return { rows: [{ total: 100, is_latest_version: true }] };
+      if (sql.includes('sum(i.amount)')) return { rows: [{ total: 0 }] };
+      if (sql.includes('lower(trim(i.invoice_number))')) return { rows: [] };
+      if (sql.startsWith('INSERT INTO public.quote_invoices')) return { rows: [{
+        id: 'invoice-1', invoice_number: 'INV-004', invoice_date: '2026-03-24',
+        amount: 50, invoice_scope: 'partial', comments: null, created_at: '2026-03-24T09:00:00.000Z',
+      }] };
+      if (sql.startsWith('UPDATE public.quotes SET')) return { rows: [] };
+      throw new Error('Unexpected invoice SQL: ' + sql);
     });
 
     mockFetchQuoteBundle
@@ -303,6 +282,7 @@ describe('POST /api/quotes/[id]/invoices', () => {
           quote_reference: '40000-GH',
           status: 'completed_full',
           is_latest_version: true,
+          requester_id: 'manager-1',
         },
         lineItems: [],
         attachments: [],
@@ -317,23 +297,6 @@ describe('POST /api/quotes/[id]/invoices', () => {
           availableToRequest: 50,
           lastInvoiceAt: '2026-03-24',
           status: 'partially_invoiced',
-        },
-      })
-      .mockResolvedValueOnce({
-        invoices: [],
-        invoiceRequests: [],
-        invoiceSummary: {
-          invoicedTotal: 50,
-          pendingRequestedTotal: 0,
-          remainingBalance: 50,
-          availableToRequest: 50,
-          lastInvoiceAt: '2026-03-24',
-          status: 'partially_invoiced',
-        },
-        quote: {
-          quote_thread_id: 'thread-1',
-          quote_reference: '40000-GH',
-          requester_id: 'manager-1',
         },
       });
 
@@ -351,8 +314,10 @@ describe('POST /api/quotes/[id]/invoices', () => {
     const response = await POST(request, { params: Promise.resolve({ id: 'quote-1' }) });
 
     expect(response.status).toBe(201);
-    expect(quoteUpdate).toHaveBeenCalledOnce();
-    expect(quoteUpdate.mock.calls[0][0]).not.toHaveProperty('status');
+    const updates = financeQuery.mock.calls.filter(([sql]) => sql.startsWith('UPDATE public.quotes SET'));
+    expect(updates).toHaveLength(1);
+    expect(updates[0][0]).not.toMatch(/\bstatus\s*=/i);
+    expect(updates[0][1]).toEqual(['quote-1', 'INV-004', null, '2026-03-24', false, 'user-1']);
     expect(mockAppendQuoteTimelineEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       fromStatus: 'completed_full',
       toStatus: 'completed_full',

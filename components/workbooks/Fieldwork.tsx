@@ -19,6 +19,7 @@ import {
 } from '@/lib/workbooks/validation';
 import { FieldInput, MediaPendingContext, control } from './FieldInputs';
 import { VisitWorksheet } from './VisitWorksheet';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 
 interface Props {
   run: WorkbookRun;
@@ -165,6 +166,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
     edit({ ...draft, answers: { ...draft.answers, [sectionKey]: next } });
   }
   function changeSection(i: number) {
+    trackSiteUsageAction('workbook_section_change');
     setSectionIndex(i);
     setDeleteId('');
     formRef.current?.focus();
@@ -178,15 +180,24 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
     const stopping = advance && run.stage === 'assessment' && draft.answers._stop?.[0]?.requested === true;
     const result = prepareWorkbookPatch(run, draft, advance, stopping);
     if (result.errors.length) {
+      trackSiteUsageAction('workbook_validation_failed');
       showErrors(result.errors);
       return;
     }
     if (dirty && baseline.current !== token(run)) {
+      trackSiteUsageAction('workbook_revision_conflict');
       showErrors([
         'This workbook changed after you opened it. Reopen it and review the latest saved version before submitting.',
       ]);
       return;
     }
+    trackSiteUsageAction(
+      !advance ? 'workbook_draft_save'
+        : stopping ? 'workbook_submit_stopped'
+          : run.stage === 'survey' ? 'workbook_submit_survey'
+            : run.stage === 'assessment' ? 'workbook_submit_assessment'
+              : 'workbook_submit_job_sheet'
+    );
     busy.current = true;
     setSaving(true);
     setErrors([]);
@@ -236,6 +247,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
               type="button"
               variant="outline"
               onClick={() => {
+                trackSiteUsageAction('workbook_recovery_restore');
                 edit(recovery);
                 setRecovery(null);
               }}
@@ -246,6 +258,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
               type="button"
               variant="ghost"
               onClick={() => {
+                trackSiteUsageAction('workbook_recovery_discard');
                 setRecovery(null);
                 void deleteWorkshopDraft(storageKey).catch(() => {});
               }}
@@ -331,6 +344,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
                                   size="sm"
                                   variant="destructive"
                                   onClick={() => {
+                                    trackSiteUsageAction(section.id === 'risks' ? 'workbook_risk_remove' : 'workbook_entry_remove');
                                     changeRows(
                                       section.id,
                                       rows.filter((_, i) => i !== rowIndex)
@@ -361,12 +375,13 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
                           field={field}
                           hospitalOptions={hospitalOptions}
                           value={row[field.id]}
-                          onChange={(v) =>
+                          onChange={(v) => {
+                            if (section.id === 'risks') trackSiteUsageAction('workbook_risk_edit');
                             changeRows(
                               section.id,
                               rows.map((r, i) => (i === rowIndex ? { ...r, [field.id]: v } : r))
-                            )
-                          }
+                            );
+                          }}
                         />
                       ))}
                     </div>
@@ -377,9 +392,10 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
                     type="button"
                     variant="outline"
                     className="min-h-11"
-                    onClick={() =>
-                      changeRows(section.id, [...rows, { _rowId: crypto.randomUUID() }])
-                    }
+                    onClick={() => {
+                      trackSiteUsageAction(section.id === 'risks' ? 'workbook_risk_add' : 'workbook_entry_add');
+                      changeRows(section.id, [...rows, { _rowId: crypto.randomUUID() }]);
+                    }}
                   >
                     <Plus />
                     Add entry

@@ -1,6 +1,7 @@
 'use client';
 
 import {PilotLink} from '@/components/workbooks/PilotLink';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 import { useEffect, useState, useCallback, use } from 'react';
 import { useSoftRefresh } from '@/lib/hooks/useSoftRefresh';
 import { usePermissionCheck } from '@/lib/hooks/usePermissionCheck';
@@ -347,7 +348,7 @@ export default function CustomerHistoryPage({ params }: PageProps) {
           {(customer.sites || []).length > 4 ? (
             <Input
               value={siteQuery}
-              onChange={event => setSiteQuery(event.target.value)}
+              onChange={event => { trackSiteUsageAction('customer_sites_search'); setSiteQuery(event.target.value); }}
               placeholder="Search sites"
               aria-label="Search sites"
               className="bg-slate-900 border-slate-600"

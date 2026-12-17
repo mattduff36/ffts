@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Customer } from '../types';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 
 interface CustomersTableProps {
   customers: Customer[];
@@ -105,7 +106,7 @@ export function CustomersTable({ customers, onRowClick }: CustomersTableProps) {
           <Input
             placeholder="Search customers..."
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => { trackSiteUsageAction('customers_search'); setSearch(e.target.value); }}
             className="pl-9 bg-slate-800 border-slate-600 text-white placeholder:text-muted-foreground"
           />
         </div>

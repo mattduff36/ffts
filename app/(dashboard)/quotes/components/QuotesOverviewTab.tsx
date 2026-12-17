@@ -24,6 +24,7 @@ import type { QuoteOverviewItem, QuoteOverviewPayload, QuoteOverviewSummary } fr
 import type { Quote } from '../types';
 import type { QuoteQuickWorkflowAction } from '../quote-quick-actions';
 import { QuoteQuickActionsMenu } from './QuoteQuickActionsMenu';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 
 function formatCurrency(value: number): string {
   return `£${Number(value || 0).toLocaleString('en-GB', {
@@ -131,7 +132,7 @@ function RecentItemCard({
   return (
     <div className="group relative flex h-full min-h-[134px] flex-col rounded-lg border border-slate-700 bg-slate-950/60 p-3 transition hover:border-brand-yellow/50 hover:bg-slate-900">
       <div className="flex items-start justify-between gap-3">
-        <Link href={item.href} className="min-w-0 flex-1">
+        <Link href={item.href} onClick={() => trackSiteUsageAction('quote_open')} className="min-w-0 flex-1">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{getRecordTypeLabel(item)}</p>
           <h3 className="mt-0.5 truncate text-base font-semibold text-white">{item.reference}</h3>
           <p className="mt-1 line-clamp-2 text-sm text-slate-300">{item.title}</p>
@@ -147,12 +148,12 @@ function RecentItemCard({
             onEdit={onEditQuote}
             onWorkflowAction={onWorkflowAction}
           />
-          <Link href={item.href} aria-hidden="true" tabIndex={-1} className="mt-1.5">
+          <Link href={item.href} onClick={() => trackSiteUsageAction('quote_open')} aria-hidden="true" tabIndex={-1} className="mt-1.5">
             <ArrowRight className="h-4 w-4 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-brand-yellow" />
           </Link>
         </div>
       </div>
-      <Link href={item.href} className="mt-auto grid grid-cols-3 gap-2 pt-3 text-sm">
+      <Link href={item.href} onClick={() => trackSiteUsageAction('quote_open')} className="mt-auto grid grid-cols-3 gap-2 pt-3 text-sm">
         <div>
           <p className="text-xs text-slate-500">Quoted</p>
           <p className="font-semibold text-brand-yellow">{formatCurrency(item.quote_total)}</p>
@@ -167,7 +168,7 @@ function RecentItemCard({
         </div>
       </Link>
       {estimatedRate > 0 ? (
-        <Link href={item.href} className="mt-2 truncate text-xs text-slate-400">
+        <Link href={item.href} onClick={() => trackSiteUsageAction('quote_open')} className="mt-2 truncate text-xs text-slate-400">
           Estimated labour: {formatCurrency(getEstimatedValue(item.worked_hours, estimatedRate))}
         </Link>
       ) : null}
@@ -219,7 +220,7 @@ function SearchResultsDropdown({
           <Link
             key={`${item.kind}-${item.reference}`}
             href={item.href}
-            onClick={onClose}
+            onClick={() => { trackSiteUsageAction('quote_open'); onClose(); }}
             className="group block rounded-sm px-3 py-2 hover:bg-slate-800"
           >
             <div className="flex items-start justify-between gap-3">
@@ -427,6 +428,7 @@ export function QuotesOverviewTab({
                 id="quotes-overview-search"
                 value={search}
                 onChange={(event) => {
+                  trackSiteUsageAction('quotes_search');
                   setSearch(event.target.value);
                   setSearchDropdownOpen(event.target.value.trim().length > 0);
                 }}

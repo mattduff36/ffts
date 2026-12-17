@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { SignaturePad } from '@/components/forms/SignaturePad';
 import type { Field } from '@/lib/workbooks/template';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 import {
   galleryValue,
   maxGalleryPhotos,
@@ -75,6 +76,7 @@ export function PhotoGallery({
     const files = Array.from(event.target.files ?? []);
     event.target.value = '';
     if (!files.length) return;
+    trackSiteUsageAction('workbook_photo_add');
     if (files.length + photos.length > maxGalleryPhotos) {
       setError('Choose up to ' + maxGalleryPhotos + ' photos per gallery.');
       return;
@@ -130,7 +132,10 @@ export function PhotoGallery({
                   size="sm"
                   disabled={busy}
                   aria-label={'Remove photo ' + (index + 1)}
-                  onClick={() => onChange(photos.filter((photo) => photo.id !== p.id))}
+                  onClick={() => {
+                    trackSiteUsageAction('workbook_photo_remove');
+                    onChange(photos.filter((photo) => photo.id !== p.id));
+                  }}
                 >
                   <Trash2 />
                   Remove photo

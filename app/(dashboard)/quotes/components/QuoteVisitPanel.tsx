@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { toScheduleLondonDateTimeIso } from '@/lib/utils/scheduling';
 import { formatQuoteVisit, type QuoteSchedulingState } from '../overview-types';
 import { schedulingControlStyles } from '../../scheduling/components/scheduling-control-styles';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 
 interface Props {
   quoteId: string;
@@ -52,6 +53,8 @@ export function QuoteVisitPanel({ quoteId, updatedAt, onRecover, onChanged }: Pr
 
   async function change(action: 'flag' | 'clear' | 'book') {
     if (!state || busy) return;
+    trackSiteUsageAction(action === 'flag' ? 'quote_revisit_flag'
+      : action === 'clear' ? 'quote_revisit_clear' : 'quote_revisit_book');
     setBusy(true);
     setError('');
     try {

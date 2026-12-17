@@ -1,5 +1,6 @@
 'use client';
 
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 import { useEffect, useRef, useState } from 'react';
 import {
   Dialog,
@@ -228,6 +229,7 @@ export function CustomerFormDialog({ open, onClose, onSubmit, customer }: Custom
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    trackSiteUsageAction(customer ? 'customer_save' : 'customer_create');
     setSaving(true);
     setSubmitError(null);
     try {

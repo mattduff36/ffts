@@ -4,6 +4,7 @@ import type { WorkbookRun } from '@/lib/workbooks/model';
 import { currentSafety, emptySafetyNote, failedSafetyFields, type SafetyNote } from '@/lib/workbooks/safety';
 import { FieldInput } from './FieldInputs';
 import { AnswerChoices } from './AnswerChoices';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 
 export function SafetyFollowup({ run, disabled, canReassess, stopping = false, onChange }: {
   run: WorkbookRun;
@@ -38,6 +39,7 @@ export function SafetyFollowup({ run, disabled, canReassess, stopping = false, o
           emptySafetyNote(check)) as SafetyNote;
         const editable = today && check.status === 'open' && run.stage === 'assessment';
         const set = (key: string, value: unknown) => {
+          trackSiteUsageAction('workbook_safety_edit');
           onChange([...notes.filter((n) => n.fieldId !== check.fieldId), { ...note, [key]: value }]);
         };
         return (

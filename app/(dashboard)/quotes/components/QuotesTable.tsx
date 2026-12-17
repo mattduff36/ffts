@@ -22,6 +22,7 @@ import type { Quote, QuoteListSummary, QuoteSageStatus, QuoteStatus } from '../t
 import { ACTIVE_QUOTE_STATUS_ORDER, getQuoteStatusConfig } from '../types';
 import { QuoteQuickActionsMenu } from './QuoteQuickActionsMenu';
 import type { QuoteQuickWorkflowAction } from '../quote-quick-actions';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 
 interface QuotesTableProps {
   quotes: Quote[];
@@ -481,6 +482,7 @@ export function QuotesTable({
   const { visibleItems: visibleQuotes, showMore } = useLoadMorePagination(filtered, { resetKey: paginationResetKey });
 
   function handleSearchChange(value: string) {
+    trackSiteUsageAction('quotes_search');
     setSearch(value);
   }
 

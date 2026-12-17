@@ -67,6 +67,7 @@ import {
 } from '@/lib/config/scheduling-layout-preference';
 import { isUnfinishedScheduleJob, unfinishedScheduleJobs } from '@/lib/utils/scheduling-resource-jobs';
 import { acknowledgeSuccess } from '@/lib/client/action-feedback';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -2293,6 +2294,8 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }, [quotesSensitiveAccess.canAccess]);
 
   function requestCreation(kind: 'quote' | 'project' | 'quick_add') {
+    trackSiteUsageAction(kind === 'quote' ? 'scheduling_quote_create'
+      : kind === 'project' ? 'scheduling_project_create' : 'scheduling_quick_add_open');
     if (kind === 'quick_add') setQuickAddDraft(null);
     if (!quotesSensitiveAccess.canAccess) {
       setPendingCreationKind(kind);
@@ -3268,6 +3271,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
     startDate: string,
     initialVisit?: { starts_at: string; ends_at: string }
   ) {
+    trackSiteUsageAction(quote.kind === 'project' ? 'scheduling_booking_open' : 'scheduling_booking_create');
     if (quote.kind === 'returned_visit') {
       const startsAt =
         initialVisit?.starts_at
@@ -3590,6 +3594,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   function handleProjectPlacementSubmit(input: CreateProjectScheduleJobInput) {
+    trackSiteUsageAction('scheduling_booking_create');
     if (!projectPlacement) return;
     setProjectPlacementDraft(input);
     const project = projectPlacement.project;
@@ -3745,6 +3750,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   function handleQuoteReschedule(input: ScheduleQuoteInput) {
+    trackSiteUsageAction('scheduling_booking_reschedule');
     const job = schedulingQuoteJob;
     if (!job) return;
     if (isOptimisticEntityId(job.id)) {
@@ -3814,6 +3820,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   function handleJobUpdate(input: ScheduleJobUpdateInput, job: ScheduleJob) {
+    trackSiteUsageAction('scheduling_job_save');
     if (isOptimisticEntityId(job.id)) {
       toast.info('Wait for this new job to finish saving.');
       return;
@@ -4014,6 +4021,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   async function prepareVisitReturn(target: ActiveVisitTarget) {
+    trackSiteUsageAction('scheduling_booking_return');
     if (isOptimisticEntityId(target.job.id) || isOptimisticEntityId(target.visit.id)) {
       toast.info('Wait for this new visit to finish saving.');
       return;
@@ -4252,6 +4260,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
     input: SaveScheduleVisitInput,
     existingVisit: ScheduleVisit | null
   ) {
+    trackSiteUsageAction('scheduling_booking_save');
     if (!existingVisit && isOptimisticEntityId(input.job_id)) {
       toast.info('Wait for this new schedule item to finish saving.');
       return;
@@ -4384,6 +4393,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   function handleVisitDelete(visit: ScheduleVisit) {
+    trackSiteUsageAction('scheduling_booking_delete');
     if (isOptimisticEntityId(visit.id) || isOptimisticEntityId(visit.job_id)) {
       toast.info('Wait for this new visit to finish saving.');
       return;
@@ -4437,6 +4447,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
     startsAt: string,
     endsAt: string
   ) {
+    trackSiteUsageAction('scheduling_booking_reschedule');
     const coordinator = getMutationCoordinator();
     const resolvedVisitId = coordinator.resolveIdentity(visit.id);
     const resolvedJobId = coordinator.resolveIdentity(visit.job_id);
@@ -5778,6 +5789,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   function handleQuickAddSubmit(input: QuickAddScheduleProjectInput) {
+    trackSiteUsageAction('scheduling_quick_add_save');
     setQuickAddDraft(input);
     const visitDate = getScheduleVisitDate(input.initial_visit.starts_at);
     const targetWeekStart = getSchedulingWeek(visitDate).start;
@@ -5938,6 +5950,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
 
   async function handleRemoveJob() {
     if (!pendingRemoveJob || isRemovingJob) return;
+    trackSiteUsageAction('scheduling_job_remove');
     const job = pendingRemoveJob;
     if (isOptimisticEntityId(job.id)) {
       setPendingRemoveJob(null);
@@ -6169,6 +6182,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   function openVisitEditor(job: ScheduleJob, date: string, visit: ScheduleVisit | null = null) {
+    trackSiteUsageAction('scheduling_booking_open');
     setVisitDraft(null);
     setVisitTarget({ job, visit, date });
   }
@@ -6190,6 +6204,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   function openQuoteScheduler(job: ScheduleJob) {
+    trackSiteUsageAction('scheduling_booking_open');
     setQuoteScheduleDraft(null);
     setSchedulingQuoteJob(job);
   }
@@ -6203,6 +6218,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
         staffingBadge={getCalendarJobStaffing(job, date, board?.assignments || [])}
         onAddVisit={() => openVisitEditor(job, date)}
         onEdit={() => {
+          trackSiteUsageAction('scheduling_job_open');
           setJobDraft(null);
           setEditingJob(job);
           setJobDialogOpen(true);
@@ -6670,7 +6686,10 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
                     <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                       value={quoteSearch}
-                      onChange={(event) => setQuoteSearch(event.target.value)}
+                      onChange={(event) => {
+                        trackSiteUsageAction('scheduling_search_jobs');
+                        setQuoteSearch(event.target.value);
+                      }}
                       placeholder="Search jobs"
                       className="pl-9"
                     />
@@ -6728,6 +6747,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
                             key={`existing:${job.id}`}
                             job={job}
                             onEdit={() => {
+                              trackSiteUsageAction('scheduling_job_open');
                               setJobDraft(null);
                               setEditingJob(job);
                               setJobDialogOpen(true);
@@ -6851,7 +6871,10 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
                     <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                       value={resourceSearch}
-                      onChange={(event) => setResourceSearch(event.target.value)}
+                      onChange={(event) => {
+                        trackSiteUsageAction('scheduling_search_resources');
+                        setResourceSearch(event.target.value);
+                      }}
                       placeholder="Search resources"
                       className="pl-9"
                     />
@@ -7054,7 +7077,10 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
                     <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                       value={jobSearch}
-                      onChange={(event) => void setJobFilters({ q: event.target.value })}
+                      onChange={(event) => {
+                        trackSiteUsageAction('scheduling_search_board');
+                        void setJobFilters({ q: event.target.value });
+                      }}
                       placeholder="Search jobs"
                       className="pl-9"
                     />
@@ -7179,7 +7205,10 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
                     size="sm"
                     variant="ghost"
                     className={schedulingControlStyles.ghost}
-                    onClick={() => void setJobFilters({ q: '', tags: [] })}
+                    onClick={() => {
+                      trackSiteUsageAction('scheduling_clear_filters');
+                      void setJobFilters({ q: '', tags: [] });
+                    }}
                   >
                     Clear filters
                   </Button>

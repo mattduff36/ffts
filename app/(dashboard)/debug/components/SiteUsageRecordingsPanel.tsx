@@ -81,7 +81,7 @@ export function SiteUsageRecordingsPanel() {
       const key = event.route || '/unknown';
       const area = result.get(key) || { time: 0, clicks: 0, failures: 0 };
       if (event.event_type === 'dwell') area.time += event.duration_ms || 0;
-      if (event.event_type === 'click') area.clicks += 1;
+      if (event.event_type === 'click' && !event.details.action) area.clicks += 1;
       if (event.event_type === 'runtime_error' || (event.event_type === 'fetch'
         && (event.details.status === 0 || Number(event.details.status) >= 400))) area.failures += 1;
       result.set(key, area);
@@ -135,7 +135,7 @@ export function SiteUsageRecordingsPanel() {
         <div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm">
           <thead><tr><th>Time</th><th>Event</th><th>Route</th><th>Duration</th><th>Detail</th></tr></thead>
           <tbody>{events.slice(-100).map((event) => <tr key={event.event_id} className="border-t border-border">
-            <td className="py-2 whitespace-nowrap">{dateLabel(event.occurred_at)}</td><td>{event.event_type}</td>
+            <td className="py-2 whitespace-nowrap">{dateLabel(event.occurred_at)}</td><td>{event.details.action ? 'action' : event.event_type}</td>
             <td>{event.route}</td><td>{event.duration_ms === null ? '—' : `${event.duration_ms}ms`}</td>
             <td>{Object.entries(event.details).map(([key, value]) => `${key}: ${value}`).join(', ')}</td>
           </tr>)}</tbody>

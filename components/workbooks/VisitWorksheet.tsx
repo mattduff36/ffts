@@ -24,6 +24,7 @@ import {
 } from '@/lib/workbooks/validation';
 import { FieldInput, PhotoGallery } from './FieldInputs';
 import { AnswerChoices as Choice } from './AnswerChoices';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 
 interface Props {
   run: WorkbookRun;
@@ -121,6 +122,8 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
   const key = assessment ? '_assessment' : '_jobSheet';
   const row = run.answers[key]?.[0] ?? {};
   const setRow = (id: string, value: unknown) => {
+    if (assessment && (['changed', 'risks', 'controls', 'safeToday', 'rigging', 'terrain', 'water', 'riskDocs', 'coshh'].includes(id)
+      || /^(addRisk|hazard|control)\d+$/.test(id))) trackSiteUsageAction('workbook_risk_edit');
     const next = { ...row, [id]: value };
     if (assessment) {
       if (['dailyAccess', 'dailyHospital', 'dailyWelfare'].includes(id)) delete next.confirmedSite;

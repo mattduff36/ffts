@@ -29,6 +29,7 @@ import { GET } from '@/app/api/debug/site-usage/route';
 import { getCurrentAuthenticatedProfile } from '@/lib/server/app-auth/session';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireDebugConsoleAccess } from '@/lib/server/debug-console-access';
+import { SITE_USAGE_ACTIONS, SITE_USAGE_MAX_EVENTS } from '@/lib/analytics/site-usage';
 
 const AUTH_USER = '11111111-1111-4111-8111-111111111111';
 const RECORDING_ID = '44444444-4444-4444-8444-444444444444';
@@ -145,6 +146,49 @@ describe('POST /api/me/site-usage', () => {
     expect(response.status).toBe(500);
     expect(payload.error).toBe('Failed to store site usage');
     expect(JSON.stringify(payload)).not.toContain('secret db message');
+  });
+
+  it('stores every allowlisted business action with server-owned identity and scrubbed Workbook routes', async () => {
+    const { upsert } = mockUpsert({ data: [], error: null });
+    for (let offset = 0; offset < SITE_USAGE_ACTIONS.length; offset += SITE_USAGE_MAX_EVENTS) {
+      const actions = SITE_USAGE_ACTIONS.slice(offset, offset + SITE_USAGE_MAX_EVENTS);
+      const response = await POST(postRequest({
+        recording_id: RECORDING_ID,
+        events: actions.map((action, index) => ({
+          event_id: `33333333-3333-4333-8333-${String(offset + index).padStart(12, '0')}`,
+          event_type: 'click',
+          occurred_at: new Date().toISOString(),
+          route: '/workbooks?run=PRIVATE_RUN&site=PRIVATE_SITE#PRIVATE_SECTION',
+          details: { tag: 'other', action },
+        })),
+      }));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ success: true, accepted: actions.length });
+    }
+    const rows = upsert.mock.calls.flatMap(([rows]) => rows);
+    expect(rows.map((row) => row.details)).toEqual(SITE_USAGE_ACTIONS.map((action) => ({ tag: 'other', action })));
+    expect(rows.every((row) => row.user_id === AUTH_USER && row.route === '/workbooks')).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain('PRIVATE_');
+  });
+
+  it.each([
+    { action: 'workbook_open_PRIVATE_RUN' },
+    { action: 'workbook_open', text: 'PRIVATE_INPUT' },
+    { action: 'workbook_open', key: 'PRIVATE_KEY' },
+    { action: 'workbook_open', workbook_id: 'PRIVATE_RUN' },
+    { action: null },
+    { action: ['workbook_open'] },
+  ])('rejects unlisted business action data before database access: %j', async (details) => {
+    const response = await POST(postRequest({
+      recording_id: RECORDING_ID,
+      events: [{
+        event_id: EVENT_ID, event_type: 'click', occurred_at: new Date().toISOString(),
+        route: '/workbooks', details: { tag: 'other', ...details },
+      }],
+    }));
+    expect(response.status).toBe(400);
+    expect(createAdminClient).not.toHaveBeenCalled();
+    expect(JSON.stringify(await response.json())).not.toContain('PRIVATE_');
   });
 });
 

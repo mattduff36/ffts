@@ -13,6 +13,7 @@ import { openSafety } from '@/lib/workbooks/safety';
 import { isJobResult, jobResults, incompleteJob } from '@/lib/workbooks/job-results';
 import type { WorkbookRun, SiteChoice, VisitChoice, PilotEvent } from '@/lib/workbooks/model';
 import type { WorkbookTemplate } from '@/lib/workbooks/template';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 const Outputs = dynamic(() => import('./Outputs'), {
   loading: () => <p role="status">Opening reports…</p>,
 });
@@ -117,6 +118,10 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
             aria-pressed={tab === n.id}
             className="workbooks-section-button min-h-11 min-w-0 whitespace-normal"
             onClick={() => {
+              if (n.id === 'work') trackSiteUsageAction('workbook_nav_work');
+              else if (n.id === 'actions') trackSiteUsageAction('workbook_nav_actions');
+              else if (n.id === 'reports') trackSiteUsageAction('workbook_nav_reports');
+              else if (n.id === 'designer') trackSiteUsageAction('workbook_nav_designer');
               setTab(n.id);
               setError('');
             }}
@@ -197,7 +202,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                   </p>
                 </div>
                 {e.key.startsWith('safety:') ? (
-                  <Button variant="outline" onClick={() => { setSelected(e.runId); setTab('work'); }}>
+                  <Button variant="outline" onClick={() => { trackSiteUsageAction('workbook_open'); setSelected(e.runId); setTab('work'); }}>
                     Open safety follow-up
                   </Button>
                 ) : e.status === 'open' && (
@@ -218,6 +223,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
           <Button
             variant="outline"
             onClick={() => {
+              trackSiteUsageAction('workbook_back');
               setSelected('');
               setOpenedAssessment('');
             }}
@@ -254,7 +260,10 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
               {assessmentVisit && (
                 <Button
                   className={schedulingControlStyles.primary}
-                  onClick={() => setOpenedAssessment(assessmentVisit)}
+                  onClick={() => {
+                    trackSiteUsageAction('workbook_assessment_open');
+                    setOpenedAssessment(assessmentVisit);
+                  }}
                 >
                   Open day-of-work assessment
                 </Button>
@@ -346,6 +355,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                 disabled={busy || !returnId}
                 onClick={() =>
                   void act(async () => {
+                    trackSiteUsageAction('workbook_daily_open');
                     const result = await command('/api/workbooks', {
                       id: run.id,
                       revision: run.revision,
@@ -425,7 +435,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
             </details>
           )}
           {['complete', 'stopped'].includes(run.stage) && (
-            <Button className={schedulingControlStyles.primary} onClick={() => setTab('reports')}>
+            <Button className={schedulingControlStyles.primary} onClick={() => { trackSiteUsageAction('workbook_nav_reports'); setTab('reports'); }}>
               View job sheet and reports
             </Button>
           )}
@@ -461,6 +471,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
               className="grid gap-3 rounded-xl border border-slate-700 bg-slate-950 p-4 md:grid-cols-2"
               onSubmit={(e) => {
                 e.preventDefault();
+                trackSiteUsageAction('workbook_create');
                 void act(async () => {
                   const result = await command('/api/workbooks', {
                     action: 'create',
@@ -536,7 +547,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
             aria-label="Search field work"
             placeholder="Search by job, site or quote"
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+            onChange={(e) => { trackSiteUsageAction('workbook_search'); setFilter(e.target.value); }}
           />
           {!visible.length && (
             <p className="rounded-lg border border-slate-700 p-5 text-slate-300">
@@ -547,7 +558,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
             {visible.map((r) => (
               <li key={r.id}>
                 <button
-                  onClick={() => setSelected(r.id)}
+                  onClick={() => { trackSiteUsageAction('workbook_open'); setSelected(r.id); }}
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 p-4 text-left hover:border-emerald-400 focus-visible:outline-emerald-400"
                 >
                   <span className="block text-sm text-emerald-300">

@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils/cn';
 import { getQuoteRichPasteText } from '@/lib/quotes/quote-rich-text';
 import { toast } from 'sonner';
 import { acknowledgeSuccess } from '@/lib/client/action-feedback';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 import { normalizeRequiredStaffCount } from '@/lib/utils/scheduling-staffing';
 import {
   cloneSelectedQuoteFiles,
@@ -837,6 +838,7 @@ export function QuoteFormDialog({
 
   async function persistQuote(intent: QuoteFormSubmitIntent) {
     if (persistInFlightRef.current) return;
+    trackSiteUsageAction(intent === 'mark_as_sent' ? 'quote_mark_sent' : isEditing ? 'quote_save' : 'quote_create');
     const validationErrors = validateForm(form);
     if (Object.keys(validationErrors).length > 0) {
       setFieldErrors(validationErrors);

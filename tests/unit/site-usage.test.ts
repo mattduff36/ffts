@@ -1,14 +1,34 @@
-import { describe, expect, it, vi } from 'vitest';
+/** @vitest-environment happy-dom */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
+  SITE_USAGE_ACTIONS,
   SITE_USAGE_IDLE_MS,
   SITE_USAGE_MAX_EVENTS,
   bindSiteUsageCapture,
   createSiteUsageController,
+  getBrowserSiteUsageController,
   normalizeSiteUsageBatch,
   sanitizeSiteUsageRoute,
+  trackSiteUsageAction,
   type SiteUsageCaptureView,
+  type SiteUsageEventRecord,
   type SiteUsageStorage,
 } from '@/lib/analytics/site-usage';
+import Fieldwork from '@/components/workbooks/Fieldwork';
+import { PhotoGallery } from '@/components/workbooks/FieldInputs';
+import { CustomersTable } from '@/app/(dashboard)/customers/components/CustomersTable';
+import type { WorkbookRun } from '@/lib/workbooks/model';
+import { getWorkshopDraft } from '@/lib/client/workshop-task-drafts';
+
+vi.mock('@/lib/client/workshop-task-drafts', () => ({
+  getWorkshopDraft: vi.fn(async () => null),
+  saveWorkshopDraft: vi.fn(async () => undefined),
+  deleteWorkshopDraft: vi.fn(async () => undefined),
+}));
+
+afterEach(cleanup);
 
 const PROFILE_A = '11111111-1111-4111-8111-111111111111';
 const PROFILE_B = '22222222-2222-4222-8222-222222222222';
@@ -60,6 +80,51 @@ describe('site usage sanitizing', () => {
     expect(sanitizeSiteUsageRoute('https://example.test/quotes/9?x=1')).toBe('/quotes/:id');
     expect(sanitizeSiteUsageRoute('/quotes/overview/10036-JC')).toBe('/quotes/overview/:id');
     expect(sanitizeSiteUsageRoute('/customers/Jane-Smith')).toBe('/customers/:id');
+    expect(sanitizeSiteUsageRoute('/workbooks?run=PRIVATE_RUN&view=reports#PRIVATE_SECTION')).toBe('/workbooks');
+    expect(sanitizeSiteUsageRoute('/api/workbooks/PRIVATE_RUN?quote=PRIVATE_QUOTE')).toBe('/api/workbooks/:id');
+    expect(sanitizeSiteUsageRoute('/workbooks/PRIVATE_RUN/PRIVATE_SECTION')).toBe('/workbooks/:id/:id');
+  });
+
+  it.each(SITE_USAGE_ACTIONS)('accepts only the fixed business action %s', (action) => {
+    const now = Date.now();
+    const result = normalizeSiteUsageBatch({
+      recording_id: '44444444-4444-4444-8444-444444444444',
+      events: [{
+        event_id: '33333333-3333-4333-8333-333333333333',
+        event_type: 'click',
+        occurred_at: new Date(now).toISOString(),
+        route: '/workbooks?run=PRIVATE_RUN',
+        details: { tag: 'other', action },
+      }],
+    }, now);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.events[0]).toMatchObject({
+      route: '/workbooks', details: { tag: 'other', action },
+    });
+    expect(JSON.stringify(result)).not.toContain('PRIVATE_RUN');
+  });
+
+  it.each([
+    { action: 'workbook_open_PRIVATE_RUN' },
+    { action: 'PRIVATE_SEARCH_TEXT' },
+    { action: 1 },
+    { action: null },
+    { action: ['workbook_open'] },
+    { action: { name: 'workbook_open' } },
+    { action: 'workbook_open', value: 'PRIVATE_INPUT' },
+    { action: 'workbook_open', record_id: PROFILE_A },
+    { action: 'workbook_open', key: 'PRIVATE_KEY' },
+  ])('rejects unlisted actions and additional metadata: %j', (details) => {
+    expect(normalizeSiteUsageBatch({
+      recording_id: '44444444-4444-4444-8444-444444444444',
+      events: [{
+        event_id: '33333333-3333-4333-8333-333333333333',
+        event_type: 'click',
+        occurred_at: new Date().toISOString(),
+        route: '/workbooks',
+        details: { tag: 'other', ...details },
+      }],
+    }).ok).toBe(false);
   });
 
   it('rejects ownership fields, freeform details, and oversized batches', () => {
@@ -91,6 +156,53 @@ describe('site usage sanitizing', () => {
 });
 
 describe('site usage recorder', () => {
+  it('records allowlisted actions only during the existing consenting profile session', async () => {
+    const harness = createHarness();
+    harness.controller.noteAction('workbook_open');
+    harness.controller.setProfile(PROFILE_A);
+    harness.controller.noteAction('workbook_open');
+    expect(harness.transport).not.toHaveBeenCalled();
+    harness.controller.notePath('/workbooks?run=PRIVATE_RUN');
+    await harness.controller.setEnabled(true);
+    for (const action of SITE_USAGE_ACTIONS) harness.controller.noteAction(action);
+    for (const action of ['PRIVATE_INPUT', `${PROFILE_A}`, 'workbook_open_PRIVATE_RUN', null, {}, 42]) {
+      harness.controller.noteAction(action);
+    }
+    await harness.controller.flush();
+    const events: SiteUsageEventRecord[] = vi.mocked(harness.transport).mock.calls
+      .flatMap(([body]) => JSON.parse(body).events);
+    expect(events.filter((event) => event.details.action).map((event) => event.details.action))
+      .toEqual([...SITE_USAGE_ACTIONS]);
+    expect(JSON.stringify(events)).not.toMatch(/PRIVATE_|11111111/);
+    await harness.controller.setEnabled(false);
+    const count = vi.mocked(harness.transport).mock.calls.length;
+    harness.controller.noteAction('workbook_open');
+    harness.controller.setProfile(PROFILE_B);
+    harness.controller.noteAction('workbook_open');
+    harness.controller.setProfile(null);
+    harness.controller.noteAction('workbook_open');
+    await harness.controller.flush();
+    expect(harness.transport).toHaveBeenCalledTimes(count);
+  });
+
+  it('coalesces rapid repeated edits without losing subsequent distinct actions', async () => {
+    const harness = createHarness();
+    harness.controller.setProfile(PROFILE_A);
+    harness.controller.notePath('/scheduling');
+    await harness.controller.setEnabled(true);
+    for (let i = 0; i < 100; i += 1) harness.controller.noteAction('scheduling_search_jobs');
+    expect(harness.controller.getStatus().droppedCount).toBe(0);
+    harness.advance(1_001);
+    harness.controller.noteAction('scheduling_search_jobs');
+    harness.controller.noteAction('scheduling_job_open');
+    harness.controller.noteAction('scheduling_job_open');
+    await harness.controller.flush();
+    const events: SiteUsageEventRecord[] = vi.mocked(harness.transport).mock.calls
+      .flatMap(([body]) => JSON.parse(body).events);
+    expect(events.filter((event) => event.details.action).map((event) => event.details.action))
+      .toEqual(['scheduling_search_jobs', 'scheduling_search_jobs', 'scheduling_job_open', 'scheduling_job_open']);
+  });
+
   it('starts Joe Cane recording by default once and captures subsequent navigation', async () => {
     const harness = createHarness();
     harness.controller.setProfile(JOE_CANE_PROFILE);
@@ -326,6 +438,11 @@ describe('site usage recorder', () => {
       fetch: originalFetch,
     };
     const unbind = bindSiteUsageCapture(harness.controller, view);
+    listeners.get('keydown')?.({
+      get key() { throw new Error('Must not inspect key values'); },
+      get target() { throw new Error('Must not inspect typed values'); },
+    });
+    harness.controller.noteAction('workbook_draft_save');
     listeners.get('click')?.({
       target: {
         tagName: 'BUTTON',
@@ -348,6 +465,7 @@ describe('site usage recorder', () => {
     const posted = vi.mocked(harness.transport).mock.calls.map((call) => String(call[0])).join('');
     expect(posted).toContain('"tag":"button"');
     expect(posted).toContain('"test_id":"save-button"');
+    expect(posted).toContain('"action":"workbook_draft_save"');
     expect(posted).toContain('"/api/fleet/:id"');
     expect(posted).toContain('"kind":"error"');
     expect(posted).not.toContain('SECRET_TEXT');
@@ -372,5 +490,141 @@ describe('site usage recorder', () => {
     const status = harness.controller.getStatus();
     expect(status.droppedCount).toBeGreaterThan(0);
     expect(status.pendingCount).toBeLessThanOrEqual(100);
+  });
+});
+
+function workbookFixture(): WorkbookRun {
+  return {
+    id: 'PRIVATE_RUN', title: 'PRIVATE_TITLE', site: 'PRIVATE_SITE', customer: 'PRIVATE_CUSTOMER',
+    customerId: 'PRIVATE_CUSTOMER_ID', siteId: 'PRIVATE_SITE_ID', contact: 'PRIVATE_CONTACT',
+    address: 'PRIVATE_ADDRESS', stage: 'survey', answers: {}, visitDate: '', outcome: '',
+    quoteId: '', quoteRef: '', visitId: '', assignedTo: '', revision: 1,
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    template: { id: 'fixture', name: 'Test survey', version: 1, sections: [
+      { id: 'general', title: 'General', fields: [
+        { id: 'notes', label: 'Notes', type: 'text', required: true },
+      ] },
+      { id: 'risks', title: 'Risks', repeatable: true, fields: [
+        { id: 'hazard', label: 'Hazard', type: 'text' },
+      ] },
+    ] },
+  };
+}
+
+async function recordBrowserActions(interact: () => Promise<void>) {
+  const events: SiteUsageEventRecord[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+    events.push(...JSON.parse(String(init?.body)).events);
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  }));
+  const controller = getBrowserSiteUsageController();
+  controller.setProfile(null);
+  window.sessionStorage.clear();
+  controller.setProfile(PROFILE_A);
+  controller.notePath('/workbooks?run=PRIVATE_RUN');
+  await controller.setEnabled(true);
+  try {
+    await interact();
+    await controller.flush();
+    expect(JSON.stringify(events)).not.toContain('PRIVATE_');
+    return events.filter((event) => event.details.action).map((event) => event.details.action);
+  } finally {
+    cleanup();
+    await controller.setEnabled(false);
+    controller.setProfile(null);
+    vi.unstubAllGlobals();
+  }
+}
+
+describe('business action handler wiring', () => {
+  it('tracks search changes without recording the keyboard input or enabling recording', async () => {
+    const controller = getBrowserSiteUsageController();
+    controller.setProfile(PROFILE_B);
+    render(createElement(CustomersTable, { customers: [], onRowClick: vi.fn() }));
+    fireEvent.change(screen.getByPlaceholderText('Search customers...'), { target: { value: 'PRIVATE_SEARCH' } });
+    trackSiteUsageAction('customer_open');
+    expect(controller.getStatus()).toMatchObject({ enabled: false, pendingCount: 0 });
+    cleanup();
+    controller.setProfile(null);
+    const actions = await recordBrowserActions(async () => {
+      render(createElement(CustomersTable, { customers: [], onRowClick: vi.fn() }));
+      fireEvent.keyDown(screen.getByPlaceholderText('Search customers...'), { key: 'P' });
+      fireEvent.change(screen.getByPlaceholderText('Search customers...'), { target: { value: 'PRIVATE_SEARCH' } });
+    });
+    expect(actions).toEqual(['customers_search']);
+  });
+
+  it('tracks keyboard-activated workbook validation, sections, risks, draft and submission attempts', async () => {
+    const save = vi.fn(async () => undefined);
+    const advance = vi.fn(async () => undefined);
+    const actions = await recordBrowserActions(async () => {
+      render(createElement(Fieldwork, { run: workbookFixture(), onSave: save,
+        onAdvance: advance, onStop: vi.fn(), canSetJobResult: false }));
+      // Native keyboard activation dispatches a click with no pointer click count.
+      fireEvent.click(screen.getByRole('button', { name: 'Submit survey' }), { detail: 0 });
+      expect(advance).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText('Notes (required)'), { target: { value: 'PRIVATE_NOTES' } });
+      fireEvent.change(screen.getByLabelText('Survey worksheet'), { target: { value: 'risks' } });
+      fireEvent.change(screen.getByLabelText('Hazard'), { target: { value: 'PRIVATE_RISK' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add entry' }), { detail: 0 });
+      fireEvent.click(screen.getByRole('button', { name: 'Remove entry 2' }), { detail: 0 });
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }), { detail: 0 });
+      fireEvent.click(screen.getByRole('button', { name: 'Save draft' }), { detail: 0 });
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Submit survey' }).getAttribute('disabled')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'Submit survey' }), { detail: 0 });
+      await waitFor(() => expect(advance).toHaveBeenCalledTimes(1));
+    });
+    expect(actions).toEqual(['workbook_validation_failed', 'workbook_section_change',
+      'workbook_risk_edit', 'workbook_risk_add', 'workbook_risk_remove',
+      'workbook_draft_save', 'workbook_submit_survey']);
+  });
+
+  it.each(['Restore draft', 'Discard device draft'])('tracks %s without draft contents', async (label) => {
+    const run = workbookFixture();
+    const draft = { answers: { general: [{ notes: 'PRIVATE_RECOVERED' }] }, outcome: '' };
+    vi.mocked(getWorkshopDraft).mockResolvedValueOnce({
+      id: 'fixture', ownerId: PROFILE_A, route: '/workbooks', kind: 'workbook',
+      payload: { draft, base: JSON.stringify([run.stage, run.answers, run.outcome, run.safetyChecks]) },
+      updatedAt: Date.now(), expiresAt: Date.now() + 60_000,
+    });
+    const actions = await recordBrowserActions(async () => {
+      render(createElement(Fieldwork, { run, ownerId: PROFILE_A, onSave: vi.fn(),
+        onAdvance: vi.fn(), onStop: vi.fn(), canSetJobResult: false }));
+      const button = await screen.findByRole('button', { name: label });
+      await act(async () => { fireEvent.click(button, { detail: 0 }); });
+    });
+    expect(actions).toEqual([label === 'Discard device draft' ? 'workbook_recovery_discard' : 'workbook_recovery_restore']);
+  });
+
+  it('tracks a revision conflict without submitting or retaining either draft', async () => {
+    const save = vi.fn(async () => undefined);
+    const actions = await recordBrowserActions(async () => {
+      const run = workbookFixture();
+      const props = { onSave: save, onAdvance: vi.fn(), onStop: vi.fn(), canSetJobResult: false };
+      const view = render(createElement(Fieldwork, { run, ...props }));
+      fireEvent.change(screen.getByLabelText('Notes (required)'), { target: { value: 'PRIVATE_LOCAL' } });
+      view.rerender(createElement(Fieldwork, { ...props, run: { ...run, revision: 2,
+        answers: { general: [{ notes: 'PRIVATE_NEWER' }] } } }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save draft' }), { detail: 0 });
+      expect(save).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert').textContent).toContain('This workbook changed after you opened it.');
+    });
+    expect(actions).toEqual(['workbook_revision_conflict']);
+  });
+
+  it('tracks photo selection and removal without names, captions, image data or validation text', async () => {
+    const actions = await recordBrowserActions(async () => {
+      render(createElement(PhotoGallery, { label: 'Photos', onChange: vi.fn(), value: [{
+        id: 'PRIVATE_PHOTO', name: 'PRIVATE_FILENAME', caption: 'PRIVATE_CAPTION',
+        src: 'data:image/jpeg;base64,PRIVATE_IMAGE',
+      }] }));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove photo 1' }), { detail: 0 });
+      fireEvent.change(screen.getByLabelText('Photos', { selector: 'input' }), { target: {
+        files: [new File(['PRIVATE_FILE'], 'PRIVATE_FILENAME.txt', { type: 'text/plain' })],
+      } });
+      await screen.findByText('Choose a JPG, PNG or WebP photo under 20 MB.');
+    });
+    expect(actions).toEqual(['workbook_photo_remove', 'workbook_photo_add']);
   });
 });

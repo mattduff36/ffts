@@ -11,6 +11,7 @@ import { AppPageShell } from '@/components/layout/AppPageShell';
 import { Archive, BriefcaseBusiness, CalendarClock, LayoutDashboard, Plus, Receipt, Settings } from 'lucide-react';
 import { toast } from 'sonner';
 import { acknowledgeSuccess } from '@/lib/client/action-feedback';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 import { fetchAllPaginatedItems } from '@/lib/client/paginated-fetch';
 import { createStatusError, getErrorStatus, isNetworkFetchError } from '@/lib/utils/http-error';
 import { PageLoader } from '@/components/ui/page-loader';
@@ -693,6 +694,7 @@ export default function QuotesPage() {
   }
 
   function handleOpenQuoteDetails(nextQuoteId: string) {
+    trackSiteUsageAction('quote_open');
     setDetailQuoteId(nextQuoteId);
     syncQuoteQuery(nextQuoteId);
   }
@@ -707,6 +709,7 @@ export default function QuotesPage() {
   }
 
   async function handleEditFromModal(quote: Quote) {
+    trackSiteUsageAction('quote_edit');
     if (!hasLoadedCustomers) {
       const loaded = await fetchCustomers();
       if (!loaded) return;
@@ -716,6 +719,7 @@ export default function QuotesPage() {
   }
 
   async function handleQuoteWorkflowAction(quote: Quote, action: QuoteQuickWorkflowAction) {
+    trackSiteUsageAction('quote_workflow');
     if (action === 'mark_as_accepted') {
       setAcceptQuote(quote);
       return;

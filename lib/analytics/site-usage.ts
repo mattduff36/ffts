@@ -15,6 +15,36 @@ export const SITE_USAGE_MAX_BODY_BYTES = 24_576;
 export const SITE_USAGE_IDLE_MS = 60_000;
 export const SITE_USAGE_MAX_QUEUE = 80;
 
+// Static business actions only. Never derive these codes from record or field values.
+export const SITE_USAGE_ACTIONS = [
+  'scheduling_search_jobs', 'scheduling_search_resources', 'scheduling_search_board',
+  'scheduling_clear_filters', 'scheduling_job_open', 'scheduling_job_save', 'scheduling_job_remove',
+  'scheduling_quote_create', 'scheduling_project_create', 'scheduling_quick_add_open',
+  'scheduling_quick_add_save', 'scheduling_booking_open', 'scheduling_booking_create',
+  'scheduling_booking_save', 'scheduling_booking_delete', 'scheduling_booking_return',
+  'scheduling_booking_reschedule',
+  'customers_search', 'customer_sites_search', 'customer_open', 'customer_create', 'customer_save', 'customer_site_save',
+  'quotes_search', 'quote_open', 'quote_edit', 'quote_create', 'quote_save',
+  'quote_mark_sent', 'quote_workflow', 'quote_revisit_flag', 'quote_revisit_clear', 'quote_revisit_book',
+  'workbook_open', 'workbook_create', 'workbook_back', 'workbook_search',
+  'workbook_nav_work', 'workbook_nav_actions', 'workbook_nav_reports', 'workbook_nav_designer',
+  'workbook_assessment_open', 'workbook_daily_open', 'workbook_section_change',
+  'workbook_entry_add', 'workbook_entry_remove', 'workbook_risk_add', 'workbook_risk_remove',
+  'workbook_risk_edit', 'workbook_safety_edit',
+  'workbook_photo_add', 'workbook_photo_remove',
+  'workbook_draft_save', 'workbook_validation_failed', 'workbook_revision_conflict',
+  'workbook_recovery_restore', 'workbook_recovery_discard',
+  'workbook_submit_survey', 'workbook_submit_assessment', 'workbook_submit_job_sheet',
+  'workbook_submit_stopped',
+] as const;
+export type SiteUsageAction = (typeof SITE_USAGE_ACTIONS)[number];
+const SAFE_ACTIONS: ReadonlySet<string> = new Set(SITE_USAGE_ACTIONS);
+const REPEATED_EDIT_ACTIONS: ReadonlySet<string> = new Set([
+  'scheduling_search_jobs', 'scheduling_search_resources', 'scheduling_search_board',
+  'customers_search', 'customer_sites_search', 'quotes_search', 'workbook_search',
+  'workbook_risk_edit', 'workbook_safety_edit',
+]);
+
 const MAX_QUEUE_HARD = 100;
 const MAX_ROUTE_LENGTH = 180;
 const MAX_STORED_PAYLOAD = 80_000;
@@ -39,7 +69,7 @@ const ROUTE_WORDS = new Set(('api me dashboard scheduling my jobs visits assignm
   + 'reports approvals actions toolbox-talks suggestions admin users profile help debug '
   + 'van-inspections hgv-inspections plant-inspections auth login logout usage-events site-usage '
   + 'notifications messages search categories locations tags documents upload download export '
-  + 'context board visit-backlog plant-unavailability copy team rams permissions session').split(' '));
+  + 'context board visit-backlog plant-unavailability copy team rams permissions session workbooks').split(' '));
 const SAFE_TEST_IDS = new Set(['save-button', 'site-usage-monitor', 'schedule-team-settings-save',
   'schedule-team-add-extra', 'schedule-team-remove-extra']);
 
@@ -99,6 +129,7 @@ export interface SiteUsageController {
   noteVisibility(visible: boolean): void;
   noteActivity(): void;
   noteClick(tagName: unknown, testId: unknown): void;
+  noteAction(action: unknown): void;
   noteFetch(url: string, method: string, status: number, durationMs: number): void;
   noteRuntimeError(kind: 'error' | 'unhandledrejection'): void;
   tick(): void;
@@ -237,7 +268,7 @@ function cleanDetails(
     return {};
   }
   if (eventType === 'click') {
-    if (keys.some((key) => key !== 'tag' && key !== 'test_id') || durationMs != null) return null;
+    if (keys.some((key) => key !== 'tag' && key !== 'test_id' && key !== 'action') || durationMs != null) return null;
     const tag = normalizeTag(source.tag);
     if (!tag) return null;
     const cleaned: Record<string, string | number> = { tag };
@@ -245,6 +276,10 @@ function cleanDetails(
       const testId = normalizeTestId(source.test_id);
       if (!testId) return null;
       cleaned.test_id = testId;
+    }
+    if ('action' in source) {
+      if (typeof source.action !== 'string' || !SAFE_ACTIONS.has(source.action)) return null;
+      cleaned.action = source.action;
     }
     return cleaned;
   }
@@ -534,6 +569,16 @@ class SiteUsageSession implements SiteUsageController {
     } catch {
       // Fetch observation must not affect the request.
     }
+  }
+
+  noteAction(action: unknown): void {
+    if (!this.enabled || typeof action !== 'string' || !SAFE_ACTIONS.has(action)) return;
+    const previous = this.queue.at(-1);
+    if (REPEATED_EDIT_ACTIONS.has(action) && previous?.details?.action === action
+      && previous.route === this.route && this.now() - Date.parse(previous.occurredAt) < 1_000) return;
+    this.enqueue('click', { route: this.route, details: { tag: 'other', action } });
+    this.persist();
+    this.emit();
   }
 
   noteRuntimeError(kind: 'error' | 'unhandledrejection'): void {
@@ -879,6 +924,11 @@ export function bindSiteUsageCapture(
 }
 
 let browserController: SiteUsageController | null = null;
+
+export function trackSiteUsageAction(action: SiteUsageAction): void {
+  if (typeof window === 'undefined') return;
+  browserController?.noteAction(action);
+}
 
 function safeSessionStorage(): SiteUsageStorage | null {
   try {

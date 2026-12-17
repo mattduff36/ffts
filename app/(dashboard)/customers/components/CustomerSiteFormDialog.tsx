@@ -18,6 +18,7 @@ import { handleEnterAdvancesFields } from '@/lib/forms/enter-advances-fields';
 import { useDirtyDialogGuard } from '@/lib/hooks/useDirtyDialogGuard';
 import { notifySchedulingPanelLocked } from '@/lib/client/scheduling-panel-events';
 import type { CustomerSite } from '../types';
+import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 
 interface CustomerSiteFormDialogProps {
   open: boolean;
@@ -109,6 +110,7 @@ export function CustomerSiteFormDialog({
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (submittingRef.current) return;
+    trackSiteUsageAction('customer_site_save');
     submittingRef.current = true;
     setSaving(true);
     setFormError(null);

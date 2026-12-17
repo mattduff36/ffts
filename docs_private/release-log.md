@@ -2,6 +2,30 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.3.2
+
+**GIT COMMIT MESSAGE**
+`fix(layout): update navigation`
+
+**PUSHED AT**
+2026-12-17T20:12:22.346Z
+
+**WHAT CHANGED**
+Update navigation.
+
+**VERSION HISTORY DETAILS**
+- Updated quotes, with changes to app screens, interface components, and automated tests.
+- Updated customers, with changes to app screens and interface components.
+- Updated workshop tasks, with changes to interface components and automated tests.
+- Updated data storage, with changes to data storage.
+- Updated absence and leave, with changes to interface components.
+- Updated navigation, with changes to interface components.
+- Updated PDF documents, with changes to automated tests.
+- Updated profile, with changes to app screens.
+
+**COMMITS IN THIS RELEASE**
+- `fix(layout): update navigation`
+
 ## 1226.3.1
 
 **GIT COMMIT MESSAGE**

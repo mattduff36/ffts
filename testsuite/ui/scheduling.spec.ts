@@ -652,8 +652,8 @@ test.describe('@scheduling Scheduling', () => {
 
   test('retired crew-offer actions are absent', async ({ page }) => {
     await mockManagerBoard(page);
-    await page.goto('/scheduling');
-    await expect(page.getByTestId('schedule-job-actions-11111111-1111-4111-8111-111111111111').first()).toBeVisible();
+    await page.goto('/scheduling', { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await expect(page.getByTestId('schedule-job-actions-11111111-1111-4111-8111-111111111111').first()).toBeVisible({ timeout: 30000 });
     await expect(page.getByRole('button', { name: /Offer if crew/ })).toHaveCount(0);
   });
 

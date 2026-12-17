@@ -142,3 +142,5 @@ Evidence is under ignored `testsuite/reports/workbook-answers-local/`. After the
 The Workbooks pilot journey opens a synthetic 600×400 PNG full screen, draws and saves a pen mark (screenshot `02-photo-markup.png`), then adds two custom risks and controls before the visit lead signs the assessment. It staffs only its new synthetic booking on the verified development target and removes that assignment by its returned ID during cleanup.
 
 The safety test allows 45 seconds for the first Workbooks fetch and the pilot allows 45 seconds for the final quote lookup so a cold development server can compile those routes.
+
+The site-contact journey waits for the server to reject an invalid email before checking the field, and allows 45 seconds for quote reads. The retired crew-offer check waits for the Scheduling action control after the initial document loads.

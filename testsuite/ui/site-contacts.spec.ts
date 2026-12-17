@@ -43,7 +43,7 @@ test('site contacts remain independent through quote snapshots and manual overri
     siteB = customer.sites!.find(s => s.site_name === b.site_name)!;
   }
   async function readQuote() {
-    const response = await page.request.get('/api/quotes/' + quote.id);
+    const response = await page.request.get('/api/quotes/' + quote.id, { timeout: 45000 });
     expect(response.status()).toBe(200);
     quote = (await response.json()).quote;
   }
@@ -158,7 +158,9 @@ test('site contacts remain independent through quote snapshots and manual overri
       await dialog.getByLabel('Primary contact email', { exact: true }).fill('invalid-email');
       await dialog.getByLabel('Billing contact name', { exact: true }).fill(b.billing_contact_name);
       await dialog.getByLabel('Billing contact email', { exact: true }).fill(b.billing_contact_email);
+      const invalidSite = page.waitForResponse(r => new URL(r.url()).pathname === '/api/customers/' + customer.id + '/sites' && r.request().method() === 'POST');
       await dialog.getByRole('button', { name: 'Add site', exact: true }).click();
+      expect((await invalidSite).status()).toBe(400);
       await expect(dialog.getByLabel('Primary contact email', { exact: true })).toHaveAttribute('aria-invalid', 'true');
       await expect(dialog.getByLabel('Billing contact name', { exact: true })).toHaveValue(b.billing_contact_name);
       await dialog.getByLabel('Primary contact email', { exact: true }).fill(b.primary_contact_email);

@@ -10,7 +10,8 @@ const { mockFetchContext, mockPermissionCheck } = vi.hoisted(() => ({
   mockPermissionCheck: vi.fn(),
 }));
 
-vi.mock('@/lib/client/scheduling', () => ({
+vi.mock('@/lib/client/scheduling', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/client/scheduling')>(),
   fetchSchedulingContext: mockFetchContext,
 }));
 

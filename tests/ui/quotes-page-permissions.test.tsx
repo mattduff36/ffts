@@ -200,7 +200,7 @@ describe('Quotes page customer access states', () => {
 
     expect(screen.getByText('Customer access is required to create quotes.')).toBeInTheDocument();
     expect(
-      mockFetchAllPaginatedItems.mock.calls.some(([endpoint]) => endpoint === '/api/quotes')
+      mockFetchAllPaginatedItems.mock.calls.some(([endpoint]) => endpoint === '/api/quotes?include_summary=false')
     ).toBe(true);
     expect(
       mockFetchAllPaginatedItems.mock.calls.some(([endpoint]) => endpoint === '/api/customers')
@@ -349,7 +349,7 @@ describe('Quotes page customer access states', () => {
   it('passes only current quotes into the current table', async () => {
     searchParamsMock = new URLSearchParams('tab=current');
     mockFetchAllPaginatedItems.mockImplementation(async (endpoint: string) => ({
-      items: endpoint === '/api/quotes'
+      items: endpoint === '/api/quotes?include_summary=false'
         ? [
           {
             id: 'current-open',
@@ -393,7 +393,7 @@ describe('Quotes page customer access states', () => {
   it('passes only archived quotes into the archived table and manager tabs', async () => {
     searchParamsMock = new URLSearchParams('tab=archived');
     mockFetchAllPaginatedItems.mockImplementation(async (endpoint: string) => ({
-      items: endpoint === '/api/quotes'
+      items: endpoint === '/api/quotes?include_summary=false'
         ? [
           {
             id: 'current-open',
@@ -441,7 +441,7 @@ describe('Quotes page customer access states', () => {
   it('renders current manager tabs from quotes instead of all manager metadata', async () => {
     searchParamsMock = new URLSearchParams('tab=current');
     mockFetchAllPaginatedItems.mockImplementation(async (endpoint: string) => ({
-      items: endpoint === '/api/quotes'
+      items: endpoint === '/api/quotes?include_summary=false'
         ? [
           {
             id: 'quote-with-manager',

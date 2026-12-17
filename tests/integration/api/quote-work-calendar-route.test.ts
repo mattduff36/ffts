@@ -21,6 +21,11 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: mockCreateClient,
 }));
 
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({}) }));
+vi.mock('@/lib/server/quote-workflow', () => ({
+  loadQuoteModuleSettings: vi.fn().mockResolvedValue({ default_estimated_duration_days: 1 }),
+}));
+
 vi.mock('@/lib/utils/rbac', () => ({
   canEffectiveRoleAccessModule: mockCanEffectiveRoleAccessModule,
 }));
@@ -125,6 +130,7 @@ describe('/api/quotes/work-calendar', () => {
       title: 'Manual work',
       quote_id: 'quote-1',
       created_by: 'user-1',
+      estimated_duration_days: 2,
     }));
   });
 });

@@ -25,6 +25,8 @@ import {
   HelpCircle, 
   Lightbulb, 
   BookOpen, 
+  BookOpenText,
+  FileText,
   Loader2,
   Send,
   ChevronRight,
@@ -65,7 +67,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 interface HelpTileConfig {
-  value: 'faq' | 'install' | 'errors' | 'suggest';
+  value: 'faq' | 'guides' | 'install' | 'errors' | 'suggest';
   label: string;
   helper: string;
   icon: ComponentType<{ className?: string }>;
@@ -99,6 +101,15 @@ const HELP_NAV_TILES: HelpTileConfig[] = [
     tileClassName: 'border-blue-200 bg-green-50 hover:bg-green-100 dark:border-blue-500/30 dark:bg-green-950/30 dark:hover:bg-green-950/50',
     activeClassName: 'border-blue-500 ring-blue-500/30 dark:border-blue-400',
     iconClassName: 'bg-green-100 text-blue-700 dark:bg-green-500/20 dark:text-blue-300',
+  },
+  {
+    value: 'guides',
+    label: 'Guides',
+    helper: 'Workbooks',
+    icon: BookOpenText,
+    tileClassName: 'border-brand-yellow/40 bg-brand-yellow/5 hover:bg-brand-yellow/15',
+    activeClassName: 'border-brand-yellow ring-brand-yellow/30',
+    iconClassName: 'bg-brand-yellow/20 text-foreground',
   },
   {
     value: 'install',
@@ -160,7 +171,7 @@ export default function HelpPage() {
   const errorScreenshotInputRef = useRef<HTMLInputElement>(null);
   
   // Active tab
-  const [activeTab, setActiveTab] = useState('faq');
+  const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || 'faq');
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandaloneApp, setIsStandaloneApp] = useState(false);
   const [cacheGuideOpen, setCacheGuideOpen] = useState(false);
@@ -170,13 +181,12 @@ export default function HelpPage() {
 
   useEffect(() => {
     const requestedTab = searchParams.get('tab') || 'faq';
-    const validTabs = ['faq', 'install', 'errors', 'suggest'];
     if (requestedTab === 'my-suggestions') {
       setActiveTab('suggest');
       router.replace('/help?tab=suggest', { scroll: false });
       return;
     }
-    if (validTabs.includes(requestedTab)) {
+    if (HELP_NAV_TILES.some(tile => tile.value === requestedTab)) {
       setActiveTab(requestedTab);
       return;
     }
@@ -331,15 +341,15 @@ export default function HelpPage() {
     }
   }, []);
 
-  // Fetch FAQ data on mount
+  // Direct links to the guides and support tools don't need the FAQ list.
   useEffect(() => {
     // Guard initial FAQ bootstrap from React StrictMode double-invocation in dev.
-    if (hasStartedInitialFaqFetchRef.current) {
+    if (activeTab !== 'faq' || hasStartedInitialFaqFetchRef.current) {
       return;
     }
     hasStartedInitialFaqFetchRef.current = true;
     fetchFAQ('', null, true);
-  }, [fetchFAQ]);
+  }, [activeTab, fetchFAQ]);
 
   // Fetch user's suggestions when the suggestion tab is shown
   useEffect(() => {
@@ -597,7 +607,7 @@ export default function HelpPage() {
           </h1>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
             <p className="text-muted-foreground">
-              Find answers to common questions and submit suggestions
+              Find answers, browse guides and submit suggestions
             </p>
             <ReleaseVersionLink className="sm:shrink-0" />
           </div>
@@ -606,7 +616,7 @@ export default function HelpPage() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <div className="mb-6 grid grid-cols-5 gap-1.5 sm:gap-2 md:gap-3">
+        <div className="mb-6 grid grid-cols-3 gap-1.5 sm:grid-cols-6 sm:gap-2 md:gap-3">
           {HELP_NAV_TILES.map((tile) => {
             const TileIcon = tile.icon;
             const isActiveTile = activeTab === tile.value;
@@ -654,6 +664,46 @@ export default function HelpPage() {
             </span>
           </button>
         </div>
+
+        <TabsContent value="guides">
+          <Card>
+            <CardHeader>
+              <CardTitle>Workbooks</CardTitle>
+              <CardDescription>Follow a job from Scheduling through the site survey, risk assessment and signed job sheet.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
+              <div className="min-w-0 space-y-3">
+                <video
+                  aria-label="Workbooks walkthrough"
+                  className="aspect-video w-full rounded-lg bg-black"
+                  controls
+                  playsInline
+                  preload="none"
+                  poster="/guides/workbooks/walkthrough-1226-3-2.webp"
+                  src="/guides/workbooks/walkthrough-1226-3-2.mp4"
+                />
+                <p className="text-sm text-muted-foreground">
+                  3 min 59 sec · Narrated with on-screen captions ·{' '}
+                  <a className="underline underline-offset-4" target="_blank" rel="noopener noreferrer" href="/guides/workbooks/walkthrough-1226-3-2.mp4">
+                    Open video in a new tab
+                  </a>
+                </p>
+              </div>
+              <div className="space-y-3">
+                <h2 className="flex items-center gap-2 text-lg font-semibold"><FileText className="size-5" />Field guide</h2>
+                <p className="text-sm text-muted-foreground">
+                  Use the contents on page 2 to jump to a task or find its start time in the video.
+                </p>
+                <Button asChild variant="outline" className="min-h-11 w-full border-brand-yellow text-foreground">
+                  <a href="/guides/workbooks/field-guide-1226-3-2.pdf" target="_blank" rel="noopener noreferrer">Open PDF · 23 pages</a>
+                </Button>
+                <Button asChild className="min-h-11 w-full" variant="outline">
+                  <a href="/guides/workbooks/field-guide-1226-3-2.pdf" download="FFTS Workbooks field guide.pdf"><Download className="size-4" />Download PDF · 1 MB</a>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
         {/* FAQ Tab */}
         <TabsContent value="faq" className="space-y-6">

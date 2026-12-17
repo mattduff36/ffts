@@ -8,6 +8,7 @@ import HelpPage from '@/app/(dashboard)/help/page';
 import { templateConfig } from '@/lib/config/template-config';
 
 const replaceMock = vi.fn();
+let requestedTab = 'install';
 const signOutMock = vi.fn(async () => ({ error: null }));
 
 vi.mock('next/link', () => ({
@@ -23,7 +24,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({
     replace: replaceMock,
   }),
-  useSearchParams: () => new URLSearchParams('tab=install'),
+  useSearchParams: () => new URLSearchParams({ tab: requestedTab }),
 }));
 
 vi.mock('@/lib/hooks/useAuth', () => ({
@@ -63,6 +64,7 @@ describe('Help page install tab', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    requestedTab = 'install';
     global.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 
@@ -85,6 +87,20 @@ describe('Help page install tab', () => {
         json: async () => ({}),
       } as Response;
     }) as unknown as typeof fetch;
+  });
+
+  it('offers the Workbooks video and PDF on a direct Guides link without fetching FAQs', () => {
+    requestedTab = 'guides';
+    renderHelpPage();
+    const player = screen.getByLabelText('Workbooks walkthrough');
+    expect(player).toHaveAttribute('preload', 'none');
+    expect(player).toHaveAttribute('controls');
+    expect(player).toHaveAttribute('playsinline');
+    expect(player).toHaveAttribute('src', '/guides/workbooks/walkthrough-1226-3-2.mp4');
+    const pdf = screen.getByRole('link', { name: /open pdf/i });
+    expect(pdf).toHaveAttribute('href', '/guides/workbooks/field-guide-1226-3-2.pdf');
+    expect(screen.getByRole('link', { name: /download pdf/i })).toHaveAttribute('download');
+    expect(global.fetch).not.toHaveBeenCalledWith(expect.stringMatching(/^\/api\/faq/));
   });
 
   it('shows install tab content from tab query param', async () => {

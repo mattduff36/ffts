@@ -5,7 +5,7 @@ import { withFinanceDb } from '@/lib/server/job-finance-db';
 import { syncVisits } from '@/lib/server/workbooks-store';
 import { deliverDueWorkbookMessages } from '@/lib/workbooks/reminder-delivery';
 export async function POST(request: Request) {
-  if (process.env.VERCEL_ENV === 'preview' || !workbooksAvailable(process.env)) return new Response(null, { status: 404 });
+  if (!workbooksAvailable(process.env)) return new Response(null, { status: 404 });
   const secret = process.env.CRON_SECRET;
   const header = Buffer.from(request.headers.get('authorization') || '');
   const expected = Buffer.from('Bearer ' + secret);

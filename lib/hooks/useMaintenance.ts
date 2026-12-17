@@ -56,6 +56,7 @@ export function useMaintenanceCategories() {
       
       return response.json();
     },
+    meta: { referenceData: true },
     staleTime: 5 * 60 * 1000, // 5 minutes (categories don't change often)
     gcTime: 30 * 60 * 1000, // 30 minutes
   });
@@ -322,8 +323,9 @@ export function useDeleteCategory() {
 // Query: Get deleted (archived) vehicles
 // ============================================================================
 
-export function useDeletedVehicles() {
+export function useDeletedVehicles(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['maintenance', 'deleted'],
     queryFn: async (): Promise<DeletedVehiclesListResponse> => {
       const response = await fetch('/api/maintenance/deleted');

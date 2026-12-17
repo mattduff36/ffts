@@ -104,7 +104,9 @@ function HgvInspectionsContent() {
   const [inspections, setInspections] = useState<HgvInspectionWithRelations[]>([]);
   const [loading, setLoading] = useState(true);
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [scopedEmployeeIds, setScopedEmployeeIds] = useState<string[]>([]);
+  const [directoryIds, setScopedEmployeeIds] = useState<string[]>([]);
+  // The directory populates the filter. An organisation-wide read does not depend on it.
+  const scopedEmployeeIds = hasOrgWideInspectionVisibility && !hasTeamInspectionVisibility ? undefined : directoryIds;
   const [hgvs, setHgvs] = useState<HgvSummary[]>([]);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -166,7 +168,7 @@ function HgvInspectionsContent() {
       }
 
       if (canViewCrossUserInspections) {
-        const profileData = await fetchUserDirectory({ module: 'hgv-inspections' });
+        const profileData = await fetchUserDirectory({ module: 'hgv-inspections' }, user);
         setScopedEmployeeIds(Array.from(new Set([user.id, ...profileData.map((employee) => employee.id)])));
         setEmployees(
           profileData.map((employee) => ({
@@ -201,13 +203,13 @@ function HgvInspectionsContent() {
         query = query.eq('user_id', user.id);
       } else if ((normalizedEmployeeFilter || 'all') !== 'all') {
         const employeeFilter = normalizedEmployeeFilter as string;
-        if (!hasOrgWideInspectionVisibility && !scopedEmployeeIds.includes(employeeFilter)) {
+        if (!hasOrgWideInspectionVisibility && !scopedEmployeeIds?.includes(employeeFilter)) {
           query = query.eq('user_id', user.id);
         } else {
           query = query.eq('user_id', employeeFilter);
         }
       } else if (hasTeamInspectionVisibility) {
-        query = query.in('user_id', scopedEmployeeIds.length > 0 ? scopedEmployeeIds : [user.id]);
+        query = query.in('user_id', scopedEmployeeIds?.length ? scopedEmployeeIds : [user.id]);
       }
 
       if ((normalizedHgvFilter || 'all') !== 'all') {

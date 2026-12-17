@@ -53,7 +53,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.permission = { hasPermission: true, loading: false }; state.params = new URLSearchParams();
   state.softRefresh = null; state.softEnabled = false;
-  context = { user_id: 'user', is_manager_or_admin: true, can_manage_site_locations: true, role_name: 'manager', role_class: 'manager', team_id: 'one' };
+  context = { retired_count: 1, user_id: 'user', is_manager_or_admin: true, can_manage_site_locations: true, role_name: 'manager', role_class: 'manager', team_id: 'one' };
   failAssignments = false; failContext = false; deferAssignments = false; pending.length = 0;
   global.fetch = vi.fn(async (input, init) => {
     const url = String(input); const path = url.split('?')[0];
@@ -87,7 +87,7 @@ describe('Inventory assignment demand loading', () => {
     expect(await screen.findByText('small tools: TOOL-1')).toBeInTheDocument();
     expect(count('/api/inventory/site-assignments')).toBe(0);
     expect(screen.getByRole('tab', { name: /Retired Items \(1\)/ })).toBeInTheDocument();
-    expect(count('/api/inventory')).toBe(2);
+    expect(count('/api/inventory')).toBe(1);
     for (const path of ['locations', 'fleet-assets', 'categories', 'groups']) expect(count(`/api/inventory/${path}`)).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: /Add Item/ }));
     expect(screen.getByText('Item references: Yard,Active Site; Tools')).toBeInTheDocument();

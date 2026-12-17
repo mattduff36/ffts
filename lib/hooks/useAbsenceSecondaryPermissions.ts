@@ -1,5 +1,6 @@
 'use client';
 
+import { useAuth } from '@/lib/hooks/useAuth';
 import { useQuery } from '@tanstack/react-query';
 import {
   createStatusError,
@@ -65,10 +66,11 @@ export function canUseScopedAbsencePermission(
 }
 
 export function useAbsenceSecondaryPermissions(enabled = true) {
+  const { profile, effectiveRole, isViewingAs, loading } = useAuth();
   const query = useQuery({
-    queryKey: ['absence-secondary-permissions', 'me'],
-    enabled,
-    refetchOnMount: 'always',
+    queryKey: ['absence-secondary-permissions', 'me', profile?.id, effectiveRole?.name, effectiveRole?.team_id, isViewingAs],
+    enabled: enabled && !loading && Boolean(profile?.id),
+    meta: { referenceData: true },
     queryFn: async () => {
       const response = await fetch('/api/absence/permissions/secondary/me', { cache: 'no-store' });
       const rawPayload = await response.text();

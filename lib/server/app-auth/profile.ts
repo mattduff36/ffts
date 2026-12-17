@@ -18,6 +18,7 @@ export interface AppAuthProfile {
   full_name: string | null;
   phone_number: string | null;
   employee_id: string | null;
+  is_placeholder?: boolean;
   avatar_url: string | null;
   must_change_password: boolean | null;
   annual_holiday_allowance_days?: number | null;
@@ -62,6 +63,7 @@ export async function getAppAuthProfile(profileId: string, email: string | null)
       full_name,
       phone_number,
       employee_id,
+      is_placeholder,
       avatar_url,
       must_change_password,
       annual_holiday_allowance_days,

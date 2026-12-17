@@ -25,7 +25,8 @@ const CustomerFormDialog = dynamic(() => import('@/app/(dashboard)/customers/com
 type Metadata = Pick<ComponentProps<typeof QuoteFormDialog>, 'managerOptions' | 'approvers'>;
 
 export function QuotesPanel({ customerId, history = false, initialId, edit }: { customerId?: string; history?: boolean; initialId?:string; edit?:boolean }) {
-  const list = usePanelList<Quote>(`/api/quotes?include_summary=false${customerId ? `&customer_id=${encodeURIComponent(customerId)}` : ''}`, 'quotes');
+  const [expanded, setExpanded] = useState(Boolean(initialId || history));
+  const list = usePanelList<Quote>(`/api/quotes?include_summary=false${customerId ? `&customer_id=${encodeURIComponent(customerId)}` : ''}`, 'quotes', !expanded);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [detailId, setDetailId] = useState<string | null>(edit ? null : initialId ?? null);
@@ -70,8 +71,8 @@ export function QuotesPanel({ customerId, history = false, initialId, edit }: { 
       <Button className="bg-brand-yellow font-semibold text-slate-900 hover:bg-brand-yellow/90" onClick={() => setEditor({ quote: null })}><Plus className="mr-2 h-4 w-4" />New Quote</Button>
     </div>
     <div className="flex flex-wrap gap-2">
-      <Input aria-label="Search quotes" placeholder="Search quotes, customers or sites..." value={search} onChange={event => setSearch(event.target.value)} className="min-w-0 flex-1 border-slate-600 bg-slate-800" />
-      <select aria-label="Quote status" value={status} onChange={event => setStatus(event.target.value)} className="h-10 max-w-full rounded-md border border-slate-600 bg-slate-800 px-3 text-sm">
+      <Input aria-label="Search quotes" placeholder="Search quotes, customers or sites..." value={search} onChange={event => { setExpanded(true); setSearch(event.target.value); }} className="min-w-0 flex-1 border-slate-600 bg-slate-800" />
+      <select aria-label="Quote status" value={status} onChange={event => { setExpanded(true); setStatus(event.target.value); }} className="h-10 max-w-full rounded-md border border-slate-600 bg-slate-800 px-3 text-sm">
         <option value="all">All statuses</option>
         {[...ACTIVE_QUOTE_STATUS_ORDER, ...(history ? ['closed'] : [])].map(value => <option key={value} value={value}>{getQuoteStatusConfig(value).label}</option>)}
       </select>
@@ -86,7 +87,8 @@ export function QuotesPanel({ customerId, history = false, initialId, edit }: { 
       </button>
       <QuoteQuickActionsMenu quote={quote} onViewDetails={setDetailId} onEdit={quote => setEditor({ quote })} onWorkflowAction={(quote, action) => void workflow(quote, action)} actionLoading={busyId === quote.id} />
     </article>)}</div>
-    {!list.loading && !matches.length && <p className="text-slate-400">No matching quotes.</p>}
+    {list.hasMore && !expanded && <Button variant="outline" onClick={() => setExpanded(true)}>Show all quotes</Button>}
+    {!list.loading && !list.hasMore && !matches.length && <p className="text-slate-400">No matching quotes.</p>}
     {detailId && <QuoteDetailsModal open quoteId={detailId} onClose={() => setDetailId(null)} onQuoteChange={setDetailId} onEdit={quote => setEditor({ quote })} managerOptions={managerOptions} onRefresh={quote => list.saved(quote)} />}
     {editor && <div className="rounded-lg border border-slate-700 p-3">
       <PanelAccess module="customers"><QuoteEditor quote={editor.quote} customerId={customerId} onClose={() => setEditor(null)} onSaved={quote => list.saved(quote)} /></PanelAccess>

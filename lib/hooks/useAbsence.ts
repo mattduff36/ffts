@@ -526,6 +526,7 @@ export function useAbsenceReasons(options?: AbsenceQueryOptions) {
   
   return useQuery({
     queryKey: ['absence-reasons'],
+    meta: { referenceData: true },
     enabled: options?.enabled !== false,
     queryFn: async () => {
       const { data, error } = await supabase
@@ -548,6 +549,7 @@ export function useAllAbsenceReasons() {
   
   return useQuery({
     queryKey: ['absence-reasons-all'],
+    meta: { referenceData: true },
     queryFn: async () => {
       const { data, error } = await supabase
         .from('absence_reasons')

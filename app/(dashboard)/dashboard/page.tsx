@@ -460,7 +460,7 @@ export default function DashboardPage() {
           {/* Actual Content */}
           <div className="flex flex-col gap-3 md:flex-row md:items-stretch md:justify-between">
             <div className="flex items-center gap-4 min-w-0">
-              <Link
+              <Link prefetch={false} data-module-link=""
                 href="/profile"
                 aria-label="Open profile page"
                 className="relative block h-11 w-11 shrink-0 overflow-hidden rounded-full border border-slate-600 bg-slate-900/30 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-yellow md:h-14 md:w-14"
@@ -546,7 +546,7 @@ export default function DashboardPage() {
               const textColorClass = needsDarkText ? 'text-slate-900' : 'text-white';
 
               return (
-                <Link
+                <Link prefetch={false} data-module-link=""
                   key={formType.id}
                   href={formType.href}
                   className={isRemindersTile ? 'col-span-2' : undefined}
@@ -624,7 +624,7 @@ export default function DashboardPage() {
                   const showSensitivePinIndicator = hasSensitivePinIndicator(link.module, link.href);
 
                   return (
-                    <Link key={link.href} href={link.href} className="group">
+                    <Link prefetch={false} data-module-link="" key={link.href} href={link.href} className="group">
                       <div
                         className="relative bg-slate-800 dark:bg-slate-900 border-4 border-slate-600 hover:border-slate-500 hover:scale-105 transition-all duration-200 rounded-lg p-4 shadow-md cursor-pointer animate-tile-pop"
                         style={{ height: '100px', animationDelay: `${index * 75}ms` }}
@@ -677,7 +677,7 @@ export default function DashboardPage() {
                   const showSensitivePinIndicator = hasSensitivePinIndicator(link.module, link.href);
 
                   return (
-                    <Link key={link.href} href={link.href} className="group">
+                    <Link prefetch={false} data-module-link="" key={link.href} href={link.href} className="group">
                       <div
                         className="relative bg-slate-800 dark:bg-slate-900 border-4 border-slate-600 hover:border-slate-500 hover:scale-105 transition-all duration-200 rounded-lg p-4 shadow-md cursor-pointer animate-tile-pop"
                         style={{ height: '100px', animationDelay: `${animationIndex * 75}ms` }}
@@ -727,7 +727,7 @@ export default function DashboardPage() {
                   Developer
                 </h3>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                  <Link key="/debug" href="/debug" className="group">
+                  <Link prefetch={false} data-module-link="" key="/debug" href="/debug" className="group">
                     <div
                       className="relative bg-slate-800 dark:bg-slate-900 border-4 border-red-600 hover:border-red-500 hover:scale-105 transition-all duration-200 rounded-lg p-4 shadow-md cursor-pointer animate-tile-pop"
                       style={{ height: '100px', animationDelay: `${animationIndex * 75}ms` }}
@@ -772,7 +772,7 @@ export default function DashboardPage() {
           <CardHeader>
             <CardTitle className="flex items-center justify-between text-white">
               <span>Pending Approvals</span>
-              <Link href="/approvals">
+              <Link prefetch={false} data-module-link="" href="/approvals">
                 <Button variant="outline" size="sm" className="border-border text-muted-foreground hover:bg-slate-700/50">
                   View All Approvals
                 </Button>
@@ -791,7 +791,7 @@ export default function DashboardPage() {
                   const Icon = approval.icon;
 
                   return (
-                    <Link
+                    <Link prefetch={false} data-module-link=""
                       key={approval.type}
                       href={approval.href}
                       className="block group"

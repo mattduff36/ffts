@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useRef, useEffect, useState, useCallback } from 'react';
 import { useSoftRefresh } from '@/lib/hooks/useSoftRefresh';
 import { useRouter } from 'next/navigation';
 import { usePermissionCheck } from '@/lib/hooks/usePermissionCheck';
@@ -9,7 +9,7 @@ import { Building2, Plus, Settings } from 'lucide-react';
 import { toast } from 'sonner';
 import { acknowledgeSuccess } from '@/lib/client/action-feedback';
 import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
-import { fetchAllPaginatedItems } from '@/lib/client/paginated-fetch';
+import { readDirectory } from '@/lib/client/directory-list';
 import { getErrorStatus } from '@/lib/utils/http-error';
 import { PageLoader } from '@/components/ui/page-loader';
 import { Button } from '@/components/ui/button';
@@ -31,14 +31,33 @@ export default function CustomersPage() {
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [pageTab, setPageTab] = useState<'overview' | 'settings'>('overview');
 
-  const fetchCustomers = useCallback(async () => {
+  const [params, setParams] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [more, setMore] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const sequence = useRef(0);
+  const changeQuery = useCallback((query: string) => {
+    setOffset(0);
+    setParams(query);
+  }, []);
+  const fetchCustomers = useCallback(async (reuse = false) => {
+    const current = ++sequence.current;
+    setFetching(true);
     try {
-      const { items } = await fetchAllPaginatedItems<Customer>('/api/customers', 'customers', {
-        limit: 500,
-        errorMessage: 'Failed to fetch customers',
-      });
+      const search = new URLSearchParams(params);
+      const url = search.size ? `/api/customers?${search}` : '/api/customers';
+      const { items, firstPagePayload } = await readDirectory<Customer>(url, 'customers', sensitiveAccess.state, reuse, true, offset);
+      if (current !== sequence.current) return;
+      if (offset && !items.length) {
+        setOffset(value => Math.max(value - 50, 0));
+        return;
+      }
       setCustomers(items);
+      setMore(Boolean(firstPagePayload?.pagination?.has_more));
     } catch (error) {
+      if (current !== sequence.current) return;
+      setCustomers([]);
+      setMore(false);
       if (getErrorStatus(error) === 428) {
         setCustomers([]);
         await refreshSensitiveAccess();
@@ -50,9 +69,12 @@ export default function CustomersPage() {
       console.error('Error fetching customers:', error, { errorContextId });
       toast.error('Failed to load customers', { id: errorContextId });
     } finally {
-      setLoading(false);
+      if (current === sequence.current) {
+        setLoading(false);
+        setFetching(false);
+      }
     }
-  }, [refreshSensitiveAccess]);
+  }, [refreshSensitiveAccess, offset, params, sensitiveAccess.state]);
 
   useEffect(() => {
     if (permissionLoading || sensitiveAccess.loading) return;
@@ -62,7 +84,9 @@ export default function CustomersPage() {
       return;
     }
     if (!sensitiveAccess.canAccess) return;
-    fetchCustomers();
+    void fetchCustomers(true);
+    const requests = sequence;
+    return () => { ++requests.current; };
   }, [permissionLoading, sensitiveAccess.loading, sensitiveAccess.canAccess, canViewCustomers, router, fetchCustomers]);
 
   useSoftRefresh(fetchCustomers, canViewCustomers && sensitiveAccess.canAccess && !loading && !formOpen);
@@ -156,8 +180,17 @@ export default function CustomersPage() {
         <TabsContent value="overview" className="space-y-6 mt-0">
           <CustomersTable
             customers={customers}
+            fetching={fetching}
+            onQuery={changeQuery}
             onRowClick={handleRowClick}
           />
+          {(offset > 0 || more) && (
+            <div className="flex items-center justify-end gap-3">
+              <span aria-live="polite">Page {offset / 50 + 1}</span>
+              <Button variant="outline" disabled={fetching || !offset} onClick={() => setOffset(offset - 50)}>Previous</Button>
+              <Button variant="outline" disabled={fetching || !more} onClick={() => setOffset(offset + 50)}>Next</Button>
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="settings" className="space-y-6 mt-0">

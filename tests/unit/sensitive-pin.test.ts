@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
+
 const mocks = vi.hoisted(() => ({
   getCurrentAuthenticatedProfile: vi.fn(),
   verifyUserPassword: vi.fn(),
@@ -117,6 +119,7 @@ describe('sensitive PIN helpers', () => {
     expect(updateChain.eq).toHaveBeenCalledWith('profile_id', 'user-1');
     expect(updateChain.eq).toHaveBeenCalledWith('session_id', 'session-1');
     expect(state).toMatchObject({
+      list_scope: expect.stringMatching(/^[a-f0-9]{64}$/),
       module_name: 'quotes',
       required: true,
       unlocked: true,

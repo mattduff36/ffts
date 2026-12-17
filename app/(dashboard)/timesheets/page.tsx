@@ -150,7 +150,7 @@ export default function TimesheetsPage() {
     const fetchEmployees = async () => {
       setEmployeesLoading(true);
       try {
-        const data = await fetchUserDirectory({ module: 'timesheets', limit: 200 });
+        const data = await fetchUserDirectory({ module: 'timesheets', limit: 200 }, user);
         setEmployees(
           data.map((employee) => ({
             id: employee.id,
@@ -400,8 +400,8 @@ export default function TimesheetsPage() {
   }, [pageSize, selectedEmployeeId, statusFilter, effectiveTeamFilter]);
 
   useEffect(() => {
-    fetchTimesheets();
-  }, [fetchTimesheets]);
+    if (hasPermission && !permissionLoading && !isAbsenceSecondaryContextLoading) void fetchTimesheets();
+  }, [fetchTimesheets, hasPermission, permissionLoading, isAbsenceSecondaryContextLoading]);
 
   useSoftRefresh(
     () => fetchTimesheets(true),

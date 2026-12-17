@@ -27,6 +27,7 @@ vi.mock('@/lib/utils/fetch-with-auth', () => ({
 }));
 
 vi.mock('next/navigation', () => ({
+  useRouter: () => ({ prefetch: vi.fn() }),
   usePathname: () => '/dashboard',
   useSearchParams: () => new URLSearchParams(),
 }));

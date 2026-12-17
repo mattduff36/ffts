@@ -119,7 +119,9 @@ function InspectionsContent() {
   const [inspections, setInspections] = useState<InspectionWithVehicle[]>([]);
   const [loading, setLoading] = useState(true);
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [scopedEmployeeIds, setScopedEmployeeIds] = useState<string[]>([]);
+  const [directoryIds, setScopedEmployeeIds] = useState<string[]>([]);
+  // The directory populates the filter. An organisation-wide read does not depend on it.
+  const scopedEmployeeIds = hasOrgWideInspectionVisibility && !hasTeamInspectionVisibility ? undefined : directoryIds;
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [recentVehicleIds, setRecentVehicleIds] = useState<string[]>([]);
   // Use URL search params to persist filter selection across navigations
@@ -183,7 +185,7 @@ function InspectionsContent() {
     ) {
       const fetchEmployees = async () => {
         try {
-          const data = await fetchUserDirectory({ module: 'inspections', limit: 200 });
+          const data = await fetchUserDirectory({ module: 'inspections', limit: 200 }, user);
           setScopedEmployeeIds(Array.from(new Set([user.id, ...data.map((employee) => employee.id)])));
           setEmployees(
             data.map((employee) => ({
@@ -264,13 +266,13 @@ function InspectionsContent() {
       } else {
         const employeeFilter = normalizedEmployeeFilter || 'all';
         if (employeeFilter !== 'all') {
-          if (!hasOrgWideInspectionVisibility && !scopedEmployeeIds.includes(employeeFilter)) {
+          if (!hasOrgWideInspectionVisibility && !scopedEmployeeIds?.includes(employeeFilter)) {
             query = query.eq('user_id', user.id);
           } else {
             query = query.eq('user_id', employeeFilter);
           }
         } else if (hasTeamInspectionVisibility) {
-          query = query.in('user_id', scopedEmployeeIds.length > 0 ? scopedEmployeeIds : [user.id]);
+          query = query.in('user_id', scopedEmployeeIds?.length ? scopedEmployeeIds : [user.id]);
         }
       }
 

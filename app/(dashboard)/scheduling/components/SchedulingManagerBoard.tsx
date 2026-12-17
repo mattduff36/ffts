@@ -2169,11 +2169,8 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
     queryKey: ['scheduling-resource-jobs'],
     queryFn: fetchScheduleResourceJobs,
   });
-  useEffect(() => {
-    if (boardQuery.dataUpdatedAt > 0) {
-      void queryClient.invalidateQueries({ queryKey: ['scheduling-resource-jobs'], exact: true });
-    }
-  }, [boardQuery.dataUpdatedAt, queryClient]);
+  // Jobs already refresh with the board. The mutation ledger reconciles affected
+  // lists explicitly. Invalidating on every board read repeats the initial GET.
   const projectedState = useMemo(
     () => projectSchedulingState(
       {
@@ -2264,6 +2261,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
       setQuoteManagerOptionsError(null);
       return;
     }
+    if (!projectCreationOpen && !quickAddOpen) return;
     let cancelled = false;
     void fetch('/api/quotes/metadata')
       .then(async (response) => {
@@ -2296,7 +2294,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
     return () => {
       cancelled = true;
     };
-  }, [canCreateQuotes, quotesSensitiveAccess.canAccess]);
+  }, [canCreateQuotes, quotesSensitiveAccess.canAccess, projectCreationOpen, quickAddOpen]);
   useEffect(() => {
     if (!pendingCreationKind || !quotesSensitiveAccess.canAccess) return;
     if (pendingCreationKind === 'quote') {

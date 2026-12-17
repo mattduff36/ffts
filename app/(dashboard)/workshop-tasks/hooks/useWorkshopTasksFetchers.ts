@@ -389,29 +389,16 @@ export function useWorkshopTasksFetchers({
 
     const fetchVehiclesInner = async () => {
       try {
-        const { data: vehicleData, error: vehicleError } = await supabase
-          .from('vans')
-          .select('id, reg_number, nickname')
-          .eq('status', 'active')
-          .order('reg_number');
-
-        if (vehicleError) throw vehicleError;
-
-        const { data: plantData, error: plantError } = await supabase
-          .from('plant')
-          .select('id, plant_id, nickname, serial_number')
-          .eq('status', 'active')
-          .order('plant_id');
-
-        if (plantError) throw plantError;
-
-        const { data: hgvData, error: hgvError } = await supabase
-          .from('hgvs')
-          .select('id, reg_number, nickname')
-          .eq('status', 'active')
-          .order('reg_number');
-
-        if (hgvError) throw hgvError;
+        const [vans, plant, hgvs] = await Promise.all([
+          supabase.from('vans').select('id, reg_number, nickname').eq('status', 'active').order('reg_number'),
+          supabase.from('plant').select('id, plant_id, nickname, serial_number').eq('status', 'active').order('plant_id'),
+          supabase.from('hgvs').select('id, reg_number, nickname').eq('status', 'active').order('reg_number'),
+        ]);
+        if (!current) return;
+        if (vans.error || plant.error || hgvs.error) throw vans.error || plant.error || hgvs.error;
+        const { data: vehicleData } = vans;
+        const { data: plantData } = plant;
+        const { data: hgvData } = hgvs;
 
         const combinedVehicles = [
           ...(vehicleData || []).map((v: { id: string; reg_number: string | null; nickname: string | null }) => ({
@@ -447,85 +434,44 @@ export function useWorkshopTasksFetchers({
       }
     };
 
-    const fetchPlantSubcategoriesInner = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('workshop_task_subcategories')
-          .select(`
-              id,
-              category_id,
-              name,
-              slug,
-              is_active,
-              sort_order,
-              workshop_task_categories!inner (applies_to)
-            `)
-          .eq('is_active', true)
-          .eq('workshop_task_categories.applies_to', 'plant')
-          .order('name');
-
-        if (error) throw error;
-        setPlantSubcategories(data || []);
-      } catch (err) {
-        if (isTransientNetworkError(err)) {
-          console.warn('Network error fetching plant subcategories (transient):', (err as Error).message);
-        } else {
-          console.error('Error fetching plant subcategories:', err instanceof Error ? err.message : JSON.stringify(err));
-        }
+    // One ordered read per table. Classify subcategories by their parent id,
+    // so a vehicle filter change only reloads the task rows.
+    let current = true;
+    async function loadTaxonomy() {
+      const [categories, children] = await Promise.all([
+        supabase.from('workshop_task_categories')
+          .select('id, name, slug, is_active, sort_order, applies_to')
+          .eq('is_active', true).order('name'),
+        supabase.from('workshop_task_subcategories')
+          .select('id, category_id, name, slug, is_active, sort_order')
+          .eq('is_active', true).order('name'),
+      ]);
+      if (!current) return;
+      if (categories.error || children.error) throw categories.error || children.error;
+      const rows = categories.data || [];
+      for (const [type, save, saveChildren] of [
+        ['van', setCategories, setSubcategories],
+        ['plant', setPlantCategories, setPlantSubcategories],
+        ['hgv', setHgvCategories, setHgvSubcategories],
+      ] as const) {
+        const group = rows.filter(row => row.applies_to === type);
+        const ids = new Set(group.map(row => row.id));
+        save(group);
+        saveChildren((children.data || []).filter(row => ids.has(row.category_id)));
       }
-    };
-
-    const fetchHgvSubcategoriesInner = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('workshop_task_subcategories')
-          .select(`
-              id,
-              category_id,
-              name,
-              slug,
-              is_active,
-              sort_order,
-              workshop_task_categories!inner (applies_to)
-            `)
-          .eq('is_active', true)
-          .eq('workshop_task_categories.applies_to', 'hgv')
-          .order('name');
-
-        if (error) throw error;
-        setHgvSubcategories(data || []);
-      } catch (err) {
-        if (isTransientNetworkError(err)) {
-          console.warn('Network error fetching hgv subcategories (transient):', (err as Error).message);
-        } else {
-          console.error('Error fetching hgv subcategories:', err instanceof Error ? err.message : JSON.stringify(err));
-        }
-      }
-    };
-
-    fetchTasks();
-    fetchVehiclesInner();
-    fetchCategories();
-    fetchPlantCategories();
-    fetchHgvCategories();
-    fetchSubcategories();
-    fetchPlantSubcategoriesInner();
-    fetchHgvSubcategoriesInner();
+    }
+    void fetchVehiclesInner();
+    void loadTaxonomy().catch(() => {
+      if (current) toast.error('Unable to load task categories. Refresh to retry.');
+    });
     setRecentVehicleIds(getRecentVehicleIds(userId));
-  }, [
-    userId,
-    vehicleFilter,
-    fetchTasks,
-    fetchCategories,
-    fetchPlantCategories,
-    fetchHgvCategories,
-    fetchSubcategories,
-    setRecentVehicleIds,
-    setVehicles,
-    setPlantSubcategories,
-    setHgvSubcategories,
-    supabase,
-  ]);
+    return () => { current = false; };
+  }, [userId, supabase, setRecentVehicleIds, setVehicles, setCategories,
+    setPlantCategories, setHgvCategories, setSubcategories, setPlantSubcategories, setHgvSubcategories]);
+
+  useEffect(() => {
+    if (userId && supabase) void fetchTasks();
+  }, [userId, supabase, fetchTasks]);
 
   const fetchCurrentMeterReading = useCallback(async (vehicleId: string) => {
     if (!supabase) {

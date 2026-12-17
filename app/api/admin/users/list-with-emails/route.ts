@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import pg from 'pg';
+import { developmentPgOptions } from '@/lib/utils/development-pg-options';
 import { requireAdminUsersModuleAccess } from '@/lib/server/admin-users-module-access';
 import { isHiddenSystemTestAccountEmail } from '@/lib/utils/system-test-accounts';
 
@@ -31,14 +32,18 @@ async function fetchLastActiveByUserId(userIds: string[]): Promise<Map<string, s
   }
 
   const databaseUrl = new URL(process.env.POSTGRES_URL_NON_POOLING);
-  const client = new pg.Client({
-    host: databaseUrl.hostname,
-    port: Number.parseInt(databaseUrl.port || '5432', 10),
-    database: databaseUrl.pathname.slice(1),
-    user: databaseUrl.username,
-    password: databaseUrl.password,
-    ssl: { rejectUnauthorized: false },
-  });
+  const limits = { connectionTimeoutMillis: 5000, statement_timeout: 10000 };
+  const client = new pg.Client(process.env.FFTS_DATA_ENVIRONMENT === 'development'
+    ? developmentPgOptions(process.env, { connectionString: process.env.POSTGRES_URL_NON_POOLING, ...limits })
+    : {
+        host: databaseUrl.hostname,
+        port: Number.parseInt(databaseUrl.port || '5432', 10),
+        database: databaseUrl.pathname.slice(1),
+        user: decodeURIComponent(databaseUrl.username),
+        password: decodeURIComponent(databaseUrl.password),
+        ssl: { rejectUnauthorized: false },
+        ...limits,
+      });
 
   try {
     try {

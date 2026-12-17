@@ -14,6 +14,7 @@ interface FetchAllPaginatedOptions {
   cache?: RequestCache;
   limit: number;
   offset?: number;
+  firstPageOnly?: boolean;
   errorMessage?: string;
 }
 
@@ -48,7 +49,7 @@ export async function fetchAllPaginatedItems<TItem>(
 
     items.push(...(((payload[itemsKey] as TItem[] | undefined) || [])));
 
-    if (!payload.pagination?.has_more) {
+    if (options.firstPageOnly || !payload.pagination?.has_more) {
       break;
     }
 

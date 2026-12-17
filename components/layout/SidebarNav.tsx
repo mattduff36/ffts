@@ -582,7 +582,7 @@ export function SidebarNav({ open, onToggle }: SidebarNavProps) {
                 const isActive = pathname?.startsWith(link.href);
                 const badgeCount = link.href === '/absence/manage' ? pendingAbsenceCount : 0;
                 return (
-                  <Link
+                  <Link prefetch={false} data-module-link=""
                     key={link.href}
                     href={link.href}
                     title={!isExpanded ? link.label : undefined}
@@ -632,7 +632,7 @@ export function SidebarNav({ open, onToggle }: SidebarNavProps) {
                   const Icon = link.icon;
                   const isActive = pathname?.startsWith(link.href);
                   return (
-                    <Link
+                    <Link prefetch={false} data-module-link=""
                       key={link.href}
                       href={link.href}
                       title={!isExpanded ? link.label : undefined}
@@ -692,7 +692,7 @@ export function SidebarNav({ open, onToggle }: SidebarNavProps) {
                   </span>
                 </button>
 
-                <Link
+                <Link prefetch={false} data-module-link=""
                   href="/debug"
                   title={!isExpanded ? 'Debug Console' : undefined}
                   onClick={(event) => handleNavLinkClick(event, '/debug')}

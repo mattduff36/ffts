@@ -881,7 +881,7 @@ function NewPlantInspectionContent() {
     if (user && canManageCrossUserInspections) {
       const fetchEmployees = async () => {
         try {
-          const typedProfiles = await fetchUserDirectory({ module: 'plant-inspections' });
+          const typedProfiles = await fetchUserDirectory({ module: 'plant-inspections' }, user);
           const formattedEmployees: Employee[] = typedProfiles
             .map((emp) => ({
               id: emp.id,

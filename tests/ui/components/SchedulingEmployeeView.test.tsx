@@ -149,6 +149,17 @@ function schedulePayload() {
 }
 
 describe('SchedulingEmployeeView', () => {
+  it('hides previously loaded jobs and retry controls when access is revoked', async () => {
+    mockFetchMySchedule.mockResolvedValueOnce(schedulePayload());
+    renderView();
+    expect(await screen.findByText('JOB-101')).toBeInTheDocument();
+    mockFetchMySchedule.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh schedule' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Contact your manager');
+    expect(screen.queryByText('JOB-101')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     authState.user = { id: 'employee-1' };

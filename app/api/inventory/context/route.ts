@@ -38,7 +38,7 @@ export async function GET() {
     }
 
     const admin = createAdminClient();
-    const [{ data, error }, { data: siteLocationRows, error: siteLocationsError }, currentFleetAssignment] = await Promise.all([
+    const [{ data, error }, { data: siteLocationRows, error: siteLocationsError }, currentFleetAssignment, retired] = await Promise.all([
       admin
       .from('inventory_user_locations')
       .select(`
@@ -61,6 +61,9 @@ export async function GET() {
       .eq('user_id', access.userId)
       .order('assigned_at', { ascending: false }),
       getCurrentFleetAssignmentSummary(admin, access.userId),
+      access.isManagerOrAdmin
+        ? admin.from('inventory_items').select('id', { count: 'exact', head: true }).eq('status', 'retired')
+        : null,
     ]);
 
     if (error) throw error;
@@ -91,6 +94,7 @@ export async function GET() {
       secondary_site_locations: secondarySiteLocations,
       is_user_location_valid: isUserLocationValid,
       current_fleet_assignment: currentFleetAssignment,
+      retired_count: retired?.count ?? null,
     });
   } catch (error) {
     console.error('Error fetching inventory context:', error);

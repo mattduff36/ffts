@@ -132,15 +132,33 @@ export function getDailyInitialVisitWindow(
   };
 }
 
+const scheduleDateFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: SCHEDULING_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const scheduleTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: SCHEDULING_TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+const schedulePartsFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: SCHEDULING_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+
 export function getScheduleVisitDate(value: string | Date): string {
   const date = typeof value === 'string' ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return '';
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: SCHEDULING_TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
+  const parts = scheduleDateFormatter.formatToParts(date);
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return `${values.year}-${values.month}-${values.day}`;
 }
@@ -148,12 +166,7 @@ export function getScheduleVisitDate(value: string | Date): string {
 export function formatScheduleVisitTime(value: string | Date): string {
   const date = typeof value === 'string' ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: SCHEDULING_TIME_ZONE,
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(date);
+  return scheduleTimeFormatter.format(date);
 }
 
 export function scheduleVisitIntervalsOverlap(
@@ -173,16 +186,7 @@ function readScheduleLondonParts(ms: number): {
   second: number;
 } {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', {
-      timeZone: SCHEDULING_TIME_ZONE,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    }).formatToParts(new Date(ms)).map((part) => [part.type, part.value])
+    schedulePartsFormatter.formatToParts(new Date(ms)).map((part) => [part.type, part.value])
   );
   return {
     date: `${parts.year}-${parts.month}-${parts.day}`,
@@ -238,6 +242,15 @@ export function toScheduleLondonDateTimeIso(date: string, time: string): string 
 
   // Linear scan so fall-back ambiguity stays monotonic; prefer the earlier match.
   const nominalUtc = Date.UTC(year, month - 1, day, hour, minute, 0);
+  // Check BST first to preserve the earlier occurrence during the autumn overlap.
+  // Gaps and historic offsets still use the minute search below.
+  if (year >= 1972) {
+    for (const candidate of [nominalUtc - 60 * 60_000, nominalUtc]) {
+      if (compareLondonWallClock(readScheduleLondonParts(candidate), date, hour, minute) === 0) {
+        return new Date(candidate).toISOString();
+      }
+    }
+  }
   const windows: Array<[number, number]> = [
     [nominalUtc - 3 * 60 * 60_000, nominalUtc + 3 * 60 * 60_000],
     [Date.UTC(year, month - 1, day - 1, 0, 0, 0), Date.UTC(year, month - 1, day + 1, 23, 59, 0)],

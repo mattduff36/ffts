@@ -119,6 +119,32 @@ async function visitCrew(db: FinanceDb, run: WorkbookRun): Promise<NonNullable<W
      WHERE v.id=$1 ORDER BY p.id`, [run.visitId, run.visitDate]
   )).rows;
 }
+// Read all requested (visit, work day) pairs in one snapshot, keeping the
+// visit-specific and whole-job assignment semantics of visitCrew.
+async function visitCrews(db: FinanceDb, runs: WorkbookRun[]) {
+  const pairs = runs.filter(r => r.visitId && r.visitDate);
+  const grouped = new Map<string, NonNullable<WorkbookRun['visitCrew']>>();
+  if (pairs.length) {
+    const { rows } = await db.query<{ visit: string; day: string; id: string; name: string }>(
+      `SELECT DISTINCT v.id AS visit, requested.day, p.id, coalesce(p.full_name,'Assigned operative') AS name
+       FROM unnest($1::uuid[], $2::text[]) AS requested(visit, day)
+       JOIN schedule_visits v ON v.id=requested.visit
+       JOIN schedule_employee_assignments a ON
+         (a.visit_id=v.id OR (a.visit_id IS NULL AND a.job_id=v.job_id))
+         AND a.work_date::text=requested.day
+       JOIN profiles p ON p.id=a.profile_id
+       ORDER BY p.id`,
+      [pairs.map(r => r.visitId), pairs.map(r => r.visitDate)]
+    );
+    for (const { visit, day, id, name } of rows) {
+      const key = visit + ':' + day;
+      const crew = grouped.get(key) ?? [];
+      crew.push({ id, name });
+      grouped.set(key, crew);
+    }
+  }
+  return (run: WorkbookRun) => grouped.get(run.visitId + ':' + run.visitDate) ?? [];
+}
 const crewIds = (crew: NonNullable<WorkbookRun['visitCrew']>) => crew.map((person) => person.id).sort();
 function requireFreshAssessment(run: WorkbookRun) {
   delete run.review;
@@ -140,10 +166,11 @@ export async function syncVisits(db: FinanceDb, actor: Actor | null) {
   AND (r.assigned_to=$1 OR r.owner_id=$1 OR $2) AND ((r.body->>'visitDate') IS DISTINCT FROM coalesce(v.date,'') OR r.body ? 'assessmentCrew') ORDER BY r.id FOR UPDATE OF r`,
     [actor?.id ?? null, actor?.admin ?? true]
   );
+  const lookupCrew = await visitCrews(db, changed.rows.filter(row => row.body.assessmentCrew).map(row => row.body));
   for (const row of changed.rows) {
     const run = row.body as WorkbookRun;
     const crewChanged = run.assessmentCrew &&
-      JSON.stringify([...run.assessmentCrew].sort()) !== JSON.stringify(crewIds(await visitCrew(db, run)));
+      JSON.stringify([...run.assessmentCrew].sort()) !== JSON.stringify(crewIds(lookupCrew(run)));
     if (run.visitDate === row.date && !crewChanged) continue;
     run.visitDate = row.date;
     run.revision++;
@@ -155,16 +182,93 @@ export async function syncVisits(db: FinanceDb, actor: Actor | null) {
     await persist(db, run, actor, row.date ? (crewChanged ? 'Visit crew changed; fresh assessment required' : 'Visit rescheduled') : 'Visit removed from board');
   }
 }
-export async function readPilot(db: FinanceDb, actor: Actor) {
+const readableRuns = `((assigned_to=$1 AND body->>'stage'<>'survey') OR ($2 AND owner_id=$1) OR $3)`;
+
+// List cards carry no worksheet, signature, crew, template, photo or routing data.
+// Keep the same visit reconciliation as a normal open. Never speculate this read.
+export async function readWorkbookCards(db: FinanceDb, actor: Actor, params: URLSearchParams) {
   await syncVisits(db, actor);
-  const runs = (
+  const page = Math.min(1000000, Math.max(0, Math.floor(Number(params.get('page')) || 0)));
+  const size = 40;
+  const cards = (await db.query(
+    `SELECT id,body->>'title' AS title,body->>'customer' AS customer,body->>'site' AS site,
+       body->>'stage' AS stage,body->>'visitDate' AS "visitDate",body->>'visitId' AS "visitId",
+       body->>'assignedTo' AS "assignedTo",body->>'quoteRef' AS "quoteRef"
+     FROM workbooks_pilot.runs
+     WHERE ${readableRuns}
+       AND ($4='' OR (($3 OR ($2 AND owner_id=$1)) AND body->>'quoteId'=$4))
+       AND ($5='' OR body->>'siteId'=$5)
+       AND ($6='' OR strpos(lower(concat_ws(' ',body->>'title',body->>'site',body->>'quoteRef',body->>'customer')),lower($6))>0)
+     ORDER BY body->>'updatedAt' DESC,id LIMIT $7 OFFSET $8`,
+    [actor.id, actor.manager, actor.admin, params.get('quote') || '', params.get('site') || '',
+      params.get('search') || '', size + 1, page * size]
+  )).rows;
+  return {
+    cards: cards.slice(0, size),
+    more: cards.length > size,
+  };
+}
+
+export async function readWorkbookSites(db: FinanceDb, actor: Actor) {
+  managerOnly(actor);
+  const { rows } = await db.query(
+    `SELECT sites.id,sites.customer,sites.site_name FROM (${sitesSql}) sites ORDER BY sites.customer,sites.site_name`
+  );
+  return { sites: rows };
+}
+
+async function readEvents(db: FinanceDb, actor: Actor, runs: Pick<WorkbookRun, 'id' | 'safetyChecks'>[]) {
+  const events = (
     await db.query(
-      "SELECT body,owner_id FROM workbooks_pilot.runs WHERE assigned_to=$1 AND body->>'stage'<>'survey' OR ($2 AND owner_id=$1) OR $3 ORDER BY body->>'updatedAt' DESC",
-      [actor.id, actor.manager, actor.admin]
+      `SELECT e.id,e.run_id AS "runId",e.key,CASE WHEN $2 OR (r.owner_id=$1 AND $3) THEN e.title ELSE split_part(e.title,' · ',1) END AS title,e.recipient,e.due,e.status FROM workbooks_pilot.events e
+   JOIN workbooks_pilot.runs r ON r.id=e.run_id WHERE ($2 OR e.key NOT LIKE 'manual:job-result:%') AND ($2 OR (r.owner_id=$1 AND $3) OR (r.assigned_to=$1 AND e.recipient='Visit lead') OR EXISTS(SELECT FROM workbooks_pilot.routing rr WHERE rr.label=e.recipient AND rr.profile_id=$1) OR (e.recipient='Quote manager' AND EXISTS(SELECT FROM quotes q WHERE q.id=r.quote_id AND q.requester_id=$1))) ORDER BY e.due,e.title`,
+      [actor.id, actor.admin, actor.manager]
+    )
+  ).rows as PilotEvent[];
+  // Derived actions cannot be dismissed or delivered as notifications.
+  for (const run of runs) {
+    for (const check of (run.safetyChecks ?? []).filter(check => check.status === 'open')) {
+      const key = ['safety', run.id, check.visitId, check.date, check.fieldId].join(':');
+      events.push({ id: key, key, runId: run.id, title: check.risk + ' · ' + check.date,
+        recipient: 'Crew and office', due: check.date, status: 'open' });
+    }
+  }
+  return events;
+}
+
+export async function readWorkbookFollowups(db: FinanceDb, actor: Actor) {
+  await syncVisits(db, actor);
+  const { rows } = await db.query<Pick<WorkbookRun, 'id' | 'safetyChecks'>>(
+    `SELECT id,body->'safetyChecks' AS "safetyChecks" FROM workbooks_pilot.runs WHERE ${readableRuns}`,
+    [actor.id, actor.manager, actor.admin]
+  );
+  return {
+    admin: actor.admin,
+    events: await readEvents(db, actor, rows),
+    routing: actor.admin ? (await db.query('SELECT label,profile_id FROM workbooks_pilot.routing')).rows : [],
+    people: actor.admin
+      ? (
+          await db.query(
+            'SELECT id,full_name AS name FROM profiles WHERE role_id IS NOT NULL AND (NOT is_placeholder OR id IN(SELECT profile_id FROM workbooks_pilot.test_people)) AND full_name IS NOT NULL ORDER BY full_name'
+          )
+        ).rows
+      : [],
+  };
+}
+
+export async function readPilot(db: FinanceDb, actor: Actor, selected?: string | null) {
+  const id = selected == null ? null : identifier(selected);
+  await syncVisits(db, actor);
+  const runs: WorkbookRun[] = (
+    await db.query(
+      `SELECT body,owner_id FROM workbooks_pilot.runs WHERE ${readableRuns}
+       AND ($4::uuid IS NULL OR id=$4) ORDER BY body->>'updatedAt' DESC`,
+      [actor.id, actor.manager, actor.admin, id]
     )
   ).rows.map((r) =>
     actor.admin || (actor.manager && r.owner_id === actor.id) ? r.body : forCrew(r.body)
   );
+  if (id && !runs.length) throw new PilotError('This workbook is unavailable. Return to field work.', 404);
   await showCurrentPhotos(db, runs);
   const ids = runs.map((r) => r.id);
   const linked = (
@@ -175,8 +279,9 @@ export async function readPilot(db: FinanceDb, actor: Actor) {
       [ids]
     )
   ).rows;
+  const lookupCrew = await visitCrews(db, runs.filter(r => r.stage === 'assessment' || r.stage === 'job-sheet'));
   for (const run of runs) {
-    if (run.stage === 'assessment' || run.stage === 'job-sheet') run.visitCrew = await visitCrew(db, run);
+    if (run.stage === 'assessment' || run.stage === 'job-sheet') run.visitCrew = lookupCrew(run);
     const docs = linked.filter((d) => d.id === run.id);
     run.ramsDocs = docs.filter((d) => d.doc_id).map((d) => ({ id: d.doc_id, title: d.title }));
     if (actor.manager && docs[0]) {
@@ -184,21 +289,7 @@ export async function readPilot(db: FinanceDb, actor: Actor) {
       run.quoteState = { status, is_latest_version, commercial_status, requester_id };
     }
   }
-  const events = (
-    await db.query(
-      `SELECT e.id,e.run_id AS "runId",e.key,CASE WHEN $2 OR (r.owner_id=$1 AND $3) THEN e.title ELSE split_part(e.title,' · ',1) END AS title,e.recipient,e.due,e.status FROM workbooks_pilot.events e
-   JOIN workbooks_pilot.runs r ON r.id=e.run_id WHERE ($2 OR e.key NOT LIKE 'manual:job-result:%') AND ($2 OR (r.owner_id=$1 AND $3) OR (r.assigned_to=$1 AND e.recipient='Visit lead') OR EXISTS(SELECT FROM workbooks_pilot.routing rr WHERE rr.label=e.recipient AND rr.profile_id=$1) OR (e.recipient='Quote manager' AND EXISTS(SELECT FROM quotes q WHERE q.id=r.quote_id AND q.requester_id=$1))) ORDER BY e.due,e.title`,
-      [actor.id, actor.admin, actor.manager]
-    )
-  ).rows as PilotEvent[];
-  // Derived actions cannot be dismissed or delivered as notifications.
-  for (const run of runs as WorkbookRun[]) {
-    for (const check of openSafety(run, true)) {
-      const key = ['safety', run.id, check.visitId, check.date, check.fieldId].join(':');
-      events.push({ id: key, key, runId: run.id, title: check.risk + ' · ' + check.date,
-        recipient: 'Crew and office', due: check.date, status: 'open' });
-    }
-  }
+  const events = id ? [] : await readEvents(db, actor, runs);
   const issued = actor.manager
     ? (
         await db.query(
@@ -212,7 +303,7 @@ export async function readPilot(db: FinanceDb, actor: Actor) {
     events,
     issued,
     admin: actor.admin,
-    routing: actor.manager
+    routing: !id && actor.manager
       ? (await db.query('SELECT label,profile_id FROM workbooks_pilot.routing')).rows
       : [],
     ...(actor.manager ? await settings(db) : { settings: { ...defaultSettings, hospitals: (await settings(db)).settings.hospitals ?? [] }, settingsVersion: 0 }),

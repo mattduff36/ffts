@@ -75,10 +75,28 @@ export async function GET(request: NextRequest) {
     const offset = Math.max(Number.parseInt(searchParams.get('offset') || '0', 10) || 0, 0);
 
     const admin = createAdminClient();
-    const { data, error } = await admin
-      .from('customers')
-      .select('*')
-      .order('company_name', { ascending: true })
+    const search = searchParams.get('search')?.trim();
+    const status = searchParams.get('status');
+    const sort = searchParams.get('sort') || 'company_name';
+    const sortField = ['contact_name', 'city', 'status', 'created_at'].includes(sort) ? sort : 'company_name';
+    // Keep contact matches separate from the unfiltered contacts rendered in a row.
+    const query = search
+      ? admin.from('customers').select('*,matching:customer_contacts()')
+      : admin.from('customers').select('*');
+    if (search) {
+      if (search.length > 250 || Array.from(search).some(char => char.charCodeAt(0) < 32)) {
+        return NextResponse.json({ error: 'Invalid search' }, { status: 400 });
+      }
+      // Quote the literal for PostgREST, then escape LIKE metacharacters.
+      const literal = search.replace(/[\\%_]/g, '\\$&').replace(/["\\]/g, '\\$&');
+      const match = (fields: string[]) => fields.map(field => `${field}.ilike."%${literal}%"`).join(',');
+      query.or(match(['name', 'job_title', 'email', 'phone']), { referencedTable: 'matching' })
+        .or(`${match(['company_name', 'short_name', 'contact_name', 'contact_email', 'city', 'postcode'])},matching.not.is.null`);
+    }
+    if (status === 'active' || status === 'inactive') query.eq('status', status);
+    const { data, error } = await query
+      .order(sortField, { ascending: searchParams.get('dir') !== 'desc' })
+      .order('id', { ascending: true })
       .range(offset, offset + limit - 1);
 
     if (error) throw error;

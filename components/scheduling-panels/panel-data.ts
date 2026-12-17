@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { fetchAllPaginatedItems } from '@/lib/client/paginated-fetch';
+import { DirectoryScope, readDirectory } from '@/lib/client/directory-list';
 import { notifySchedulingPanelLocked, notifySchedulingPanelSaved, SCHEDULING_PANEL_SAVED } from '@/lib/client/scheduling-panel-events';
 import { createStatusError, getErrorStatus } from '@/lib/utils/http-error';
 
@@ -18,17 +18,19 @@ export async function panelRequest<T>(url: string, init?: RequestInit): Promise<
   return payload as T;
 }
 
-export function usePanelList<T extends { id: string }>(url: string, key: string) {
+export function usePanelList<T extends { id: string }>(url: string, key: string, firstPageOnly = false) {
+  const [hasMore, setHasMore] = useState(false);
+  const access = useContext(DirectoryScope);
   const [items, setItems] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const generation = useRef(0);
   const alive = useRef(true);
   const savedItems = useRef(new Map<string, T>());
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (reuse = false) => {
     const request = ++generation.current;
     try {
-      const result = await fetchAllPaginatedItems<T>(url, key, { limit: 250 });
+      const result = await readDirectory<T>(url, key, access, reuse, firstPageOnly);
       if (alive.current && request === generation.current) {
         const merged = result.items.map(item => {
           const saved = savedItems.current.get(item.id);
@@ -42,6 +44,7 @@ export function usePanelList<T extends { id: string }>(url: string, key: string)
         for (const saved of savedItems.current.values()) {
           if (!merged.some(item => item.id === saved.id)) merged.unshift(saved);
         }
+        setHasMore(Boolean(firstPageOnly && result.firstPagePayload?.pagination?.has_more));
         setItems(merged);
         setError(null);
       }
@@ -54,10 +57,11 @@ export function usePanelList<T extends { id: string }>(url: string, key: string)
     } finally {
       if (alive.current && request === generation.current) setLoading(false);
     }
-  }, [url, key]);
+  }, [url, key, access, firstPageOnly]);
   useEffect(() => {
     alive.current = true;
-    void refresh();
+    setLoading(true);
+    void refresh(true);
     return () => { alive.current = false; };
   }, [refresh]);
   useEffect(() => {
@@ -73,7 +77,7 @@ export function usePanelList<T extends { id: string }>(url: string, key: string)
     }
     notifySchedulingPanelSaved();
   };
-  return { items, setItems, loading, error, refresh, saved };
+  return { items, hasMore, setItems, loading, error, refresh, saved };
 }
 
 type PanelRecord = { id: string; updated_at?: string; sites?: Array<{ id: string; updated_at?: string }> };

@@ -108,7 +108,7 @@ export default function ViewHgvInspectionPage() {
 
     const fetchScopedEmployees = async () => {
       try {
-        const employees = await fetchUserDirectory({ module: 'hgv-inspections', limit: 200 });
+        const employees = await fetchUserDirectory({ module: 'hgv-inspections', limit: 200 }, user);
         setScopedEmployeeIds(Array.from(new Set([user.id, ...employees.map((employee) => employee.id)])));
       } catch (error) {
         console.error('Error fetching scoped HGV inspection employees:', error);

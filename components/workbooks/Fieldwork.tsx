@@ -106,7 +106,7 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
     return () => cancelAnimationFrame(frame);
   }, [pendingFocus]);
   useEffect(() => {
-    if (focusOnOpen) formRef.current?.focus();
+    if (focusOnOpen && formRef.current) focusWorkbookControl(formRef.current);
   }, [focusOnOpen]);
   const feedback = useRef<HTMLDivElement>(null);
   const sectionSelect = useId();

@@ -1,3 +1,5 @@
+import { cookies } from 'next/headers';
+import { VIEW_AS_ROLE_COOKIE_NAME, VIEW_AS_TEAM_COOKIE_NAME } from '@/lib/utils/view-as-cookie';
 import { createHash, pbkdf2, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -47,6 +49,7 @@ export interface SensitivePinStatus {
 }
 
 export interface SensitiveModulePinState {
+  list_scope?: string;
   module_name: SensitiveAccessModuleName;
   required: boolean;
   unlocked: boolean;
@@ -490,17 +493,27 @@ export async function getSensitiveModulePinState(
     locked_until: pinRow?.locked_until || null,
   };
 
+  // Used only after a successful permission and PIN check. Never expose a session ID.
+  const sessionId = current.validation?.session?.id;
+  const listScope = async (expiry: string | null) => {
+    if (!sessionId || (moduleName !== 'quotes' && moduleName !== 'customers')) return {};
+    const jar = await cookies();
+    const { id, role, team_id, super_admin } = current.profile;
+    const key = JSON.stringify([moduleName, id, sessionId, role, team_id, super_admin, expiry,
+      jar.get(VIEW_AS_ROLE_COOKIE_NAME)?.value, jar.get(VIEW_AS_TEAM_COOKIE_NAME)?.value]);
+    return { list_scope: createHash('sha256').update(key).digest('hex') };
+  };
   if (!module || module.requires_sensitive_pin !== true) {
     return {
       module_name: moduleName,
       required: false,
+      ...await listScope(null),
       unlocked: true,
       expires_at: null,
       pin_status: pinStatus,
     };
   }
 
-  const sessionId = current.validation.session?.id;
   if (!sessionId) {
     return {
       module_name: moduleName,
@@ -527,6 +540,7 @@ export async function getSensitiveModulePinState(
     module_name: moduleName,
     required: true,
     unlocked: Boolean(unlock),
+    ...(unlock ? await listScope(unlock.expires_at) : {}),
     expires_at: (unlock as { expires_at?: string } | null)?.expires_at || null,
     pin_status: pinStatus,
   };

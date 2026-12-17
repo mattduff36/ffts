@@ -118,7 +118,9 @@ function PlantInspectionsContent() {
   const [inspections, setInspections] = useState<InspectionWithPlant[]>([]);
   const [loading, setLoading] = useState(true);
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [scopedEmployeeIds, setScopedEmployeeIds] = useState<string[]>([]);
+  const [directoryIds, setScopedEmployeeIds] = useState<string[]>([]);
+  // The directory populates the filter. An organisation-wide read does not depend on it.
+  const scopedEmployeeIds = hasOrgWideInspectionVisibility && !hasTeamInspectionVisibility ? undefined : directoryIds;
   const [plants, setPlants] = useState<Plant[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useQueryState('employee', { 
     defaultValue: 'all',
@@ -202,7 +204,7 @@ function PlantInspectionsContent() {
     ) {
       const fetchEmployees = async () => {
         try {
-          const data = await fetchUserDirectory({ module: 'plant-inspections' });
+          const data = await fetchUserDirectory({ module: 'plant-inspections' }, user);
           setScopedEmployeeIds(Array.from(new Set([user.id, ...data.map((employee) => employee.id)])));
           setEmployees(
             data.map((employee) => ({
@@ -262,13 +264,13 @@ function PlantInspectionsContent() {
       } else {
         const employeeFilter = normalizedEmployeeFilter || 'all';
         if (employeeFilter !== 'all') {
-          if (!hasOrgWideInspectionVisibility && !scopedEmployeeIds.includes(employeeFilter)) {
+          if (!hasOrgWideInspectionVisibility && !scopedEmployeeIds?.includes(employeeFilter)) {
             query = query.eq('user_id', user.id);
           } else {
             query = query.eq('user_id', employeeFilter);
           }
         } else if (hasTeamInspectionVisibility) {
-          query = query.in('user_id', scopedEmployeeIds.length > 0 ? scopedEmployeeIds : [user.id]);
+          query = query.in('user_id', scopedEmployeeIds?.length ? scopedEmployeeIds : [user.id]);
         }
       }
 

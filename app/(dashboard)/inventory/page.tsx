@@ -73,6 +73,7 @@ export default function InventoryPage() {
   const searchParams = useSearchParams();
 
   const [items, setItems] = useState<InventoryItem[]>([]);
+  const [retiredCount, setRetiredCount] = useState<number | null>(null);
   const [retiredItems, setRetiredItems] = useState<InventoryItem[]>([]);
   const [locations, setLocations] = useState<InventoryLocation[]>([]);
   const [fleetAssets, setFleetAssets] = useState<FleetAssetOption[]>([]);
@@ -210,7 +211,6 @@ export default function InventoryPage() {
       }
       const [
         { items: inventoryItems },
-        { items: retiredInventoryItems },
         locationsResponse,
         fleetAssetsResponse,
         categoriesResponse,
@@ -220,12 +220,6 @@ export default function InventoryPage() {
           limit: 500,
           errorMessage: 'Failed to fetch inventory items',
         }),
-        isManagerOrAdmin
-          ? fetchAllPaginatedItems<InventoryItem>('/api/inventory?status=retired', 'inventory', {
-            limit: 500,
-            errorMessage: 'Failed to fetch retired inventory items',
-          })
-          : Promise.resolve({ items: [] as InventoryItem[], firstPagePayload: null }),
         fetch('/api/inventory/locations', { cache: 'no-store' }),
         fetch('/api/inventory/fleet-assets', { cache: 'no-store' }),
         fetch('/api/inventory/categories', { cache: 'no-store' }),
@@ -255,7 +249,7 @@ export default function InventoryPage() {
       if (!accessAllowed.current || lifecycle !== lifecycleGeneration.current || requestGeneration !== inventoryRequestGeneration.current) return;
       setInventoryContext(contextPayload);
       setItems(inventoryItems);
-      setRetiredItems(retiredInventoryItems);
+      setRetiredCount(contextPayload.retired_count ?? null);
       setLocations(locationsPayload.locations || []);
       setFleetAssets(fleetAssetsPayload.assets || []);
       setCategories(categoriesPayload.categories || []);
@@ -288,6 +282,32 @@ export default function InventoryPage() {
       void fetchSiteAssignments();
     }
   }, [inventoryContext, pageTab, searchParams, fetchSiteAssignments]);
+
+  // The archive is independent of the active list. Refresh it after a successful
+  // context refresh (including retire/restore), and ignore obsolete tab reads.
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveError, setArchiveError] = useState(false);
+  useEffect(() => {
+    if (!canViewInventory || !inventoryContext?.is_manager_or_admin || overviewTab !== 'retired' || pageTab !== 'overview') {
+      setRetiredItems([]);
+      return;
+    }
+    let current = true;
+    setArchiveLoading(true);
+    setArchiveError(false);
+    void fetchAllPaginatedItems<InventoryItem>('/api/inventory?status=retired', 'inventory', {
+      limit: 500, errorMessage: 'Failed to fetch retired inventory items',
+    }).then(({ items }) => {
+      if (!current) return;
+      setRetiredItems(items);
+      setRetiredCount(items.length);
+    }).catch(() => {
+      if (current) setArchiveError(true);
+    }).finally(() => {
+      if (current) setArchiveLoading(false);
+    });
+    return () => { current = false; };
+  }, [inventoryContext, overviewTab, pageTab, canViewInventory]);
 
   const inventoryDraftOpen = itemDialogOpen
     || locationDialogOpen
@@ -1011,7 +1031,7 @@ export default function InventoryPage() {
                 </TabsTrigger>
                 <TabsTrigger value="retired" className="gap-2">
                   <Archive className="h-4 w-4" />
-                  Retired Items ({retiredItems.length})
+                  Retired Items{retiredCount !== null ? ` (${retiredCount})` : ''}
                 </TabsTrigger>
               </TabsList>
             </div>
@@ -1052,7 +1072,9 @@ export default function InventoryPage() {
             </TabsContent>
 
             <TabsContent value="retired" className="mt-4">
-              <InventoryTable
+              {archiveError ? <p role="alert">Unable to load retired inventory. Reopen this tab to retry.</p>
+                : archiveLoading && !retiredItems.length ? <PageLoader message="Loading retired inventory..." />
+                : <InventoryTable
                 items={retiredItems}
                 selectedItemIds={new Set()}
                 onSelectedItemIdsChange={() => {}}
@@ -1064,7 +1086,7 @@ export default function InventoryPage() {
                 tableLabel="retired inventory"
                 showMinorPlantDetails={retiredItems.some((item) => item.category === 'minor_plant')}
                 retiredMode
-              />
+              />}
             </TabsContent>
           </Tabs>
         </TabsContent>

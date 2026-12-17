@@ -106,7 +106,7 @@ export default function ViewInspectionPage() {
 
     const fetchScopedEmployees = async () => {
       try {
-        const employees = await fetchUserDirectory({ module: 'inspections', limit: 200 });
+        const employees = await fetchUserDirectory({ module: 'inspections', limit: 200 }, user);
         setScopedEmployeeIds(Array.from(new Set([user.id, ...employees.map((employee) => employee.id)])));
       } catch (error) {
         console.error('Error fetching scoped inspection employees:', error);

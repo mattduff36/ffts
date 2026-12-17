@@ -37,7 +37,39 @@ export interface FetchUserDirectoryOptions {
   offset?: number;
 }
 
+// Directory choices are short lived and scoped to the authenticated user
+// object, which is replaced by AuthProvider when it reloads session state.
+// Never reuse results across different fields, visibility scopes or modules.
+type Read = { expires: number; value: Promise<DirectoryUser[]> };
+let lookups = new WeakMap<object, Map<string, Read>>();
+if (typeof window !== 'undefined') {
+  const reset = () => { lookups = new WeakMap(); };
+  window.addEventListener('avs:view-as-change', reset);
+  window.addEventListener('pagehide', reset);
+}
+
 export async function fetchUserDirectory(
+  options: FetchUserDirectoryOptions = {},
+  identity?: object | null,
+): Promise<DirectoryUser[]> {
+  if (!identity || typeof window === 'undefined' || options.includeAllowance ||
+      options.includeDeleted || options.context || options.ids || options.offset) {
+    return readDirectoryPage(options);
+  }
+  const key = JSON.stringify(options);
+  const scope = lookups.get(identity) ?? new Map<string, Read>();
+  lookups.set(identity, scope);
+  const cached = scope.get(key);
+  if (cached && cached.expires > Date.now()) return cached.value;
+  const entry = { expires: Date.now() + 15_000, value: readDirectoryPage(options) };
+  scope.set(key, entry);
+  const discard = () => { if (scope.get(key) === entry) scope.delete(key); };
+  entry.value.catch(discard);
+  setTimeout(discard, 15_000);
+  return entry.value;
+}
+
+async function readDirectoryPage(
   options: FetchUserDirectoryOptions = {}
 ): Promise<DirectoryUser[]> {
   const params = new URLSearchParams();

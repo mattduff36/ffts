@@ -57,6 +57,7 @@ interface SensitivePinStatus {
 }
 
 interface SensitiveModuleState {
+  list_scope?: string;
   module_name: SensitiveAccessModuleName;
   required: boolean;
   unlocked: boolean;

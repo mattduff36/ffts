@@ -45,8 +45,7 @@ export function useRamsAssignmentSummary(profileId?: string | null) {
     queryKey: ['rams-assignment-summary', profileId || null],
     enabled: Boolean(profileId),
     queryFn: () => fetchRamsAssignmentSummary(profileId!),
-    staleTime: 5 * 60_000,
-    refetchOnMount: 'always',
+    staleTime: 15_000,
   });
 
   const errorStatus = getErrorStatus(query.error) ?? getLastDataTokenFailureStatus();
@@ -75,8 +74,7 @@ export function usePendingAbsenceCount(enabled: boolean, userId?: string | null)
     queryKey: ['pending-absence-count', userId || null],
     enabled: enabled && Boolean(userId),
     queryFn: fetchPendingAbsenceCount,
-    staleTime: 5 * 60_000,
-    refetchOnMount: 'always',
+    staleTime: 15_000,
   });
 
   return useMemo(

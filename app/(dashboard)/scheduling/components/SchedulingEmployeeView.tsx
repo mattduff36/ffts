@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronRight, Clock3, MapPin, RefreshCw, Tractor } from 'l
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useAuth } from '@/lib/hooks/useAuth';
+import { getErrorStatus } from '@/lib/utils/http-error';
 import { fetchMySchedule } from '@/lib/client/scheduling';
 import {
   enumerateScheduleDates,
@@ -188,6 +189,21 @@ export function SchedulingEmployeeView() {
 
   function shiftDay(days: number) {
     selectDate(formatScheduleDate(addDays(parseISO(selectedDate), days)));
+  }
+
+  const status = getErrorStatus(scheduleQuery.error);
+  if (status === 401 || status === 403) {
+    return (
+      <Card>
+        <CardContent className="py-6 text-foreground">
+          <p role="alert">
+            {status === 401
+              ? 'Sign in again to see your schedule.'
+              : 'Your account cannot access this schedule. Contact your manager to check your access.'}
+          </p>
+        </CardContent>
+      </Card>
+    );
   }
 
   const payload: SchedulingSelfPayload | undefined = scheduleQuery.data;

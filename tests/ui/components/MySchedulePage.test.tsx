@@ -57,6 +57,13 @@ describe('MySchedulePage access gate', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('avoids requesting a personal schedule for a placeholder account', () => {
+    mockAuth.mockReturnValue({ user: { id: 'placeholder' }, profile: { is_placeholder: true }, loading: false });
+    render(<MySchedulePage />);
+    expect(screen.getByText(/placeholder account has no personal schedule/i)).toBeInTheDocument();
+    expect(screen.queryByText('Employee schedule board')).not.toBeInTheDocument();
+  });
+
   it('renders the schedule once scheduling permission is granted', () => {
     render(<MySchedulePage />);
 

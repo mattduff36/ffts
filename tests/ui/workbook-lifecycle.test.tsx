@@ -157,6 +157,32 @@ describe('Workbook validation and recovery', () => {
 });
 
 describe('Workbook creation', () => {
+  it('uses paged summaries, debounces search and requests only the selected worksheet', async () => {
+    api.command.mockImplementation(async (path: string) => {
+      if (path.includes('?run=')) throw new Error('This workbook is unavailable.');
+      return { cards: [run], more: !path.includes('page=1') };
+    });
+    render(<Workspace manager userId="person" />);
+    await settle();
+    expect(api.command.mock.calls).toEqual([['/api/workbooks?view=cards&page=0']]);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await settle();
+    expect(api.command).toHaveBeenLastCalledWith('/api/workbooks?view=cards&page=1');
+    const input = screen.getByRole('textbox', { name: 'Search field work' });
+    fireEvent.change(input, { target: { value: 'A' } });
+    fireEvent.change(input, { target: { value: 'A & B' } });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(api.command).toHaveBeenCalledTimes(3);
+    expect(api.command).toHaveBeenLastCalledWith('/api/workbooks?view=cards&page=0&search=A+%26+B');
+    fireEvent.click(screen.getByRole('button', { name: /Synthetic/ }));
+    await settle();
+    expect(api.command).toHaveBeenLastCalledWith('/api/workbooks?run=run');
+    expect(screen.getByRole('alert')).toHaveTextContent('This workbook is unavailable.');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to field work' }));
+    await settle();
+    expect(screen.getByRole('textbox', { name: 'Search field work' })).toHaveValue('A & B');
+  });
+
   it('preserves a committed stage when refresh fails and an older list request finishes late', async () => {
     const state = {
       admin: false, routing: [], issued: [], runs: [run], visits: [], people: [], settings: {}, settingsVersion: 1,
@@ -188,8 +214,11 @@ describe('Workbook creation', () => {
     });
     render(<Workspace manager userId="person" />);
     await settle();
+    expect(api.command).not.toHaveBeenCalledWith('/api/workbooks/templates');
     fireEvent.click(screen.getByRole('button', { name: 'Start site survey' }));
     await settle();
+    expect(api.command).toHaveBeenCalledWith('/api/workbooks/templates');
+    expect(api.command).toHaveBeenCalledWith('/api/workbooks?view=sites');
     expect(screen.getByRole('combobox', { name: 'Customer site' })).toHaveValue('');
     expect(screen.getByRole('combobox', { name: 'Customer site' })).toBeRequired();
     fireEvent.change(screen.getByRole('combobox', { name: 'Customer site' }), { target: { value: 'site-two' } });

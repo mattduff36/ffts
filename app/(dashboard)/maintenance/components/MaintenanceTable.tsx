@@ -115,8 +115,9 @@ export function MaintenanceTable({
   const [pendingRestore, setPendingRestore] = useState<Set<string>>(new Set());
   const [pendingDelete, setPendingDelete] = useState<Set<string>>(new Set());
   
+  const [showRetired, setShowRetired] = useState(false);
   // Fetch retired vans from van_archive (only used for van tab)
-  const { data: retiredData, isLoading: retiredLoading } = useDeletedVehicles();
+  const { data: retiredData, isLoading: retiredLoading } = useDeletedVehicles(showRetired && !isHgvTable);
   const permanentlyDelete = usePermanentlyDeleteArchivedVehicle();
   const restoreVehicle = useRestoreArchivedVehicle();
 
@@ -144,8 +145,8 @@ export function MaintenanceTable({
   }, [isHgvTable, supabase]);
 
   useEffect(() => {
-    fetchRetiredHgvs();
-  }, [fetchRetiredHgvs]);
+    if (showRetired) void fetchRetiredHgvs();
+  }, [fetchRetiredHgvs, showRetired]);
 
   const effectiveRetiredCount = isHgvTable ? retiredHgvs.length : (retiredData?.count || 0);
   const effectiveRetiredLoading = isHgvTable ? retiredHgvsLoading : retiredLoading;
@@ -398,14 +399,14 @@ export function MaintenanceTable({
         <CardContent className="space-y-4">
           
           {/* Internal Tabs for Active vs Retired Vans */}
-          <Tabs defaultValue="active" className="w-full">
+          <Tabs defaultValue="active" onValueChange={value => setShowRetired(value === 'deleted')} className="w-full">
             <TabsList className={cn('bg-slate-800 border-border', tabletModeEnabled && 'h-auto flex-wrap gap-2 p-1.5')}>
               <TabsTrigger value="active" className={tabletModeEnabled ? 'min-h-11 text-base px-4' : undefined}>
                 Active {assetLabelPlural} ({vehicles.length})
               </TabsTrigger>
               <TabsTrigger value="deleted" className={cn('flex items-center gap-2', tabletModeEnabled && 'min-h-11 text-base px-4')}>
                 <FolderClock className="h-4 w-4" />
-                Retired {assetLabelPlural} ({effectiveRetiredCount})
+                Retired {assetLabelPlural}{showRetired && !effectiveRetiredLoading ? ` (${effectiveRetiredCount})` : ''}
               </TabsTrigger>
             </TabsList>
             

@@ -20,7 +20,9 @@ const QuotesPanel = dynamic(() => import('./QuotesPanel').then(module => module.
 
 import { matchesCustomer } from './workspace-search';
 export function CustomersPanel({ initialId, create = false, renderJobs }: { initialId?: string; create?: boolean; renderJobs?:(id:string)=>React.ReactNode } = {}) {
-  const list = usePanelList<Customer>('/api/customers', 'customers');
+  // Keep full contact and site matching when searching or linking to a record.
+  const [expanded, setExpanded] = useState(Boolean(initialId));
+  const list = usePanelList<Customer>('/api/customers', 'customers', !expanded);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(initialId ?? null);
   const [editor, setEditor] = useState<{ customer: Customer | null } | null>(create ? {customer:null} : null);
@@ -93,13 +95,14 @@ export function CustomersPanel({ initialId, create = false, renderJobs }: { init
         <p className="text-sm text-slate-400">Customers, contacts and sites</p>
         <Button className="bg-brand-yellow font-semibold text-slate-900 hover:bg-brand-yellow/90" onClick={() => setEditor({ customer: null })}><Plus className="mr-2 h-4 w-4" />Add Customer</Button>
       </div>
-      <Input aria-label="Search customers" placeholder="Search customers or contacts..." value={search} onChange={event => setSearch(event.target.value)} className="border-slate-600 bg-slate-800" />
+      <Input aria-label="Search customers" placeholder="Search customers or contacts..." value={search} onChange={event => { setExpanded(true); setSearch(event.target.value); }} className="border-slate-600 bg-slate-800" />
       {list.loading && <PanelLoader message="Loading customers…" />}
       <div className="space-y-2">{matches.map(item => <button key={item.id} type="button" onClick={() => setSelectedId(item.id)} className="w-full rounded-lg border border-slate-700 bg-slate-800/40 p-4 text-left hover:border-brand-yellow focus-visible:ring-2 focus-visible:ring-brand-yellow">
         <span className="block font-semibold">{item.company_name}</span>
         <span className="block break-words text-sm text-slate-400">{[item.contact_name, item.contact_email, item.postcode].filter(Boolean).join(' / ')}</span>
       </button>)}</div>
-      {!list.loading && !matches.length && <p className="text-slate-400">No matching customers.</p>}
+      {list.hasMore && !expanded && <Button variant="outline" onClick={() => setExpanded(true)}>Show all customers</Button>}
+      {!list.loading && !list.hasMore && !matches.length && <p className="text-slate-400">No matching customers.</p>}
     </>}
     {editor && <CustomerFormDialog open customer={editor.customer} onClose={() => setEditor(null)} onSubmit={save} />}
     {customer && siteOpen && <CustomerSiteFormDialog open customerId={customer.id} onClose={() => setSiteOpen(false)} onCreated={site => {

@@ -695,7 +695,7 @@ function NewHgvInspectionContent() {
             .eq('status', 'active')
             .order('reg_number'),
           canManageCrossUserInspections
-            ? fetchUserDirectory({ module: 'hgv-inspections' })
+            ? fetchUserDirectory({ module: 'hgv-inspections' }, user)
             : Promise.resolve([] as DirectoryUser[]),
         ]);
 

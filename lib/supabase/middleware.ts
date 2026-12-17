@@ -189,8 +189,13 @@ export async function updateSession(request: NextRequest) {
   // and returns 404 elsewhere. Preflight must reach it before any Auth client.
   if (request.nextUrl.pathname === '/api/development/target') return response
   const session = await getMiddlewareSession(request)
-  await getSupabaseUser(request, response)
   const hasLegacyCookie = hasLegacySupabaseSessionCookie(request)
+  // Preserve cookie rotation on auth transitions and mixed sessions. A verified
+  // app-only request to a module has no Supabase session to refresh.
+  if (!session || hasLegacyCookie || request.nextUrl.pathname === '/' ||
+      request.nextUrl.pathname === '/login' || request.nextUrl.pathname.startsWith('/api/auth/')) {
+    await getSupabaseUser(request, response)
+  }
   const isPublicPath = isPublicRequestPath(request.nextUrl.pathname)
   const isApiRoute = request.nextUrl.pathname.startsWith('/api/')
   const isAuthRoute = request.nextUrl.pathname.startsWith('/api/auth/')
@@ -242,12 +247,8 @@ export async function updateSession(request: NextRequest) {
 
   const isAuthenticated = Boolean(session)
 
-  if (request.nextUrl.pathname.startsWith('/rams')) {
-    const url = request.nextUrl.clone()
-    url.pathname = request.nextUrl.pathname.replace(/^\/rams/, '/projects')
-    return redirectWithMiddlewareCookies(response, url, 301)
-  }
-
+  // The /rams pages already issue relative permanent redirects to /projects.
+  // An absolute middleware redirect can switch a loopback host and lose cookies.
   if (shouldRedirectLegacyDisplayBoard) {
     const url = request.nextUrl.clone()
     url.pathname = DISPLAY_BOARD_LEGACY_TV_PATH

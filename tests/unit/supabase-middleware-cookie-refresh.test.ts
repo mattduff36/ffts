@@ -83,6 +83,18 @@ describe('supabase middleware cookie refresh', () => {
     expect(await response.json()).toEqual({ error: 'Unauthorized' });
   });
 
+  it('leaves signed-in legacy project links to the same-origin page redirects', async () => {
+    const response = await updateSession(createRequest('http://127.0.0.1:4000/rams/view?tab=files', `${APP_SESSION_COOKIE_NAME}=valid-app-session`));
+    expect(response.status).toBe(200);
+    expect(response.headers.has('location')).toBe(false);
+  });
+
+  it('skips the legacy client for verified app-only module reads', async () => {
+    const response = await updateSession(createRequest('http://localhost/quotes', `${APP_SESSION_COOKIE_NAME}=valid-app-session`));
+    expect(response.status).toBe(200);
+    expect(createServerClientMock).not.toHaveBeenCalled();
+  });
+
   it('preserves refreshed cookies on root redirects for authenticated users', async () => {
     mockSupabaseMiddlewareAuth({
       user: null,

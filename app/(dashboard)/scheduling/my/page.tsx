@@ -10,7 +10,7 @@ import { usePermissionCheck } from '@/lib/hooks/usePermissionCheck';
 import { SchedulingEmployeeView } from '../components/SchedulingEmployeeView';
 
 export default function MySchedulePage() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
   const { hasPermission, loading: permissionLoading } = usePermissionCheck('scheduling');
   if (authLoading || permissionLoading) return <PageLoader message="Loading your schedule..." />;
   if (!user || !hasPermission) return null;
@@ -24,9 +24,15 @@ export default function MySchedulePage() {
         icon={<CalendarCheck className="h-5 w-5" />}
       />
       <PilotLink>My assigned workbooks</PilotLink>
-      <Suspense fallback={<PageLoader message="Loading your schedule..." />}>
-        <SchedulingEmployeeView />
-      </Suspense>
+      {profile?.is_placeholder ? (
+        <p role="status" className="rounded-lg border border-border bg-card p-4 text-foreground">
+          This placeholder account has no personal schedule. Sign in with your employee account to see your assigned jobs.
+        </p>
+      ) : (
+        <Suspense fallback={<PageLoader message="Loading your schedule..." />}>
+          <SchedulingEmployeeView />
+        </Suspense>
+      )}
     </AppPageShell>
   );
 }

@@ -12,6 +12,7 @@ import { Archive, BriefcaseBusiness, CalendarClock, LayoutDashboard, Plus, Recei
 import { toast } from 'sonner';
 import { acknowledgeSuccess } from '@/lib/client/action-feedback';
 import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
+import { readDirectory } from '@/lib/client/directory-list';
 import { fetchAllPaginatedItems } from '@/lib/client/paginated-fetch';
 import { createStatusError, getErrorStatus, isNetworkFetchError } from '@/lib/utils/http-error';
 import { PageLoader } from '@/components/ui/page-loader';
@@ -384,7 +385,7 @@ export default function QuotesPage() {
     toast.info('Quotes locked. Enter your sensitive PIN to continue.', { id: toastId });
   }, [refreshSensitiveAccess]);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (reuse = false) => {
     try {
       const quoteListParams = new URLSearchParams();
       quoteListParams.set('include_summary', 'false');
@@ -393,10 +394,7 @@ export default function QuotesPage() {
       }
       const url = `/api/quotes?${quoteListParams.toString()}`;
       const [quotesResult, metadataRes] = await Promise.all([
-        fetchAllPaginatedItems<Quote>(url, 'quotes', {
-          limit: 250,
-          errorMessage: 'Failed to load quotes',
-        }),
+        readDirectory<Quote>(url, 'quotes', sensitiveAccess.state, reuse),
         fetch('/api/quotes/metadata'),
       ]);
 
@@ -426,7 +424,7 @@ export default function QuotesPage() {
     } finally {
       setLoading(false);
     }
-  }, [canViewCustomers, customerId, handleQuotesSensitiveAccessRequired]);
+  }, [canViewCustomers, customerId, handleQuotesSensitiveAccessRequired, sensitiveAccess.state]);
 
   const fetchLegacyQuotes = useCallback(async (background = false) => {
     if (!background) setLegacyLoading(true);
@@ -538,7 +536,7 @@ export default function QuotesPage() {
       return;
     }
     if (!sensitiveAccess.canAccess) return;
-    fetchData();
+    fetchData(true);
   }, [permissionLoading, customerPermissionLoading, sensitiveAccess.loading, sensitiveAccess.canAccess, canViewQuotes, router, fetchData]);
 
   useEffect(() => {
@@ -1020,7 +1018,7 @@ export default function QuotesPage() {
           quoteId={detailQuoteId}
           onQuoteChange={handleOpenQuoteDetails}
           onEdit={handleEditFromModal}
-          onRefresh={fetchData}
+          onRefresh={() => fetchData()}
           managerOptions={managerOptions}
         />
       ) : null}

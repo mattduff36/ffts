@@ -54,8 +54,9 @@ export function usePermissionSnapshot() {
     ],
     enabled: !authLoading && Boolean(profile?.id),
     queryFn: fetchPermissionSnapshot,
-    staleTime: 60_000,
-    refetchOnMount: false,
+    meta: { referenceData: true },
+    staleTime: 30_000,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -19,6 +19,8 @@ import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
 
 interface CustomersTableProps {
   customers: Customer[];
+  onQuery?: (params: string) => void;
+  fetching?: boolean;
   onRowClick: (customer: Customer) => void;
 }
 
@@ -38,13 +40,14 @@ function isTestCustomerName(name: string | null | undefined) {
   return name?.toLowerCase().includes('test customer') ?? false;
 }
 
-export function CustomersTable({ customers, onRowClick }: CustomersTableProps) {
+export function CustomersTable({ customers, onRowClick, onQuery, fetching }: CustomersTableProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [sortField, setSortField] = useState<SortField>('company_name');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
   const filtered = useMemo(() => {
+    if (onQuery) return customers;
     let list = customers;
 
     if (statusFilter !== 'all') {
@@ -77,7 +80,18 @@ export function CustomersTable({ customers, onRowClick }: CustomersTableProps) {
     });
 
     return list;
-  }, [customers, search, statusFilter, sortField, sortDir]);
+  }, [customers, search, statusFilter, sortField, sortDir, onQuery]);
+
+  useEffect(() => {
+    if (!onQuery) return;
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('search', search.trim());
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+    if (sortField !== 'company_name') params.set('sort', sortField);
+    if (sortDir !== 'asc') params.set('dir', sortDir);
+    const timer = setTimeout(() => onQuery(params.toString()), search.trim() ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [onQuery, search, sortField, sortDir, statusFilter]);
 
   function toggleSort(field: SortField) {
     if (sortField === field) {
@@ -105,6 +119,7 @@ export function CustomersTable({ customers, onRowClick }: CustomersTableProps) {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Search customers..."
+            maxLength={250}
             value={search}
             onChange={e => { trackSiteUsageAction('customers_search'); setSearch(e.target.value); }}
             className="pl-9 bg-slate-800 border-slate-600 text-white placeholder:text-muted-foreground"
@@ -132,6 +147,7 @@ export function CustomersTable({ customers, onRowClick }: CustomersTableProps) {
         </div>
       </div>
 
+      {fetching && <div role="status" className="h-1 animate-pulse rounded bg-brand-yellow" aria-label="Updating customers" />}
       {/* Desktop Table */}
       <div className="hidden md:block border border-slate-700 rounded-lg overflow-hidden">
         <table className="w-full text-sm">

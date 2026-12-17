@@ -23,7 +23,13 @@ const ReactQueryDevtools = dynamic(
 function ActiveQueryRefresh({ client }: { client: QueryClient }) {
   useSoftRefresh(async () => {
     if (client.isMutating() > 0) return;
-    await client.refetchQueries({ type: 'active', predicate: (query) => query.state.fetchStatus === 'idle' }, { cancelRefetch: false });
+    await client.refetchQueries({ type: 'active', predicate: (query) => {
+      if (query.state.fetchStatus !== 'idle') return false;
+      // Live operational lists retain the 15 second cross-device refresh.
+      // Reference queries opt into their own freshness interval.
+      if (query.meta?.referenceData) return query.isStale();
+      return query.isStale() || Date.now() - query.state.dataUpdatedAt >= 12_000;
+    } }, { cancelRefetch: false });
   });
   return null;
 }
@@ -94,9 +100,12 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
             // above 0 to avoid refetching immediately on the client
             staleTime: 60 * 1000, // 1 minute
             gcTime: 5 * 60 * 1000, // 5 minutes (formerly cacheTime)
-            refetchOnWindowFocus: () => isSoftRefreshPaused() ? false : 'always',
-            refetchOnReconnect: () => isSoftRefreshPaused() ? false : 'always',
-            retry: 1,
+            refetchOnWindowFocus: () => !isSoftRefreshPaused(),
+            refetchOnReconnect: () => !isSoftRefreshPaused(),
+            retry: (failures, error) => {
+              const status = getErrorStatus(error);
+              return failures < 1 && (status === null || status >= 500 || status === 408);
+            },
           },
           mutations: {
             retry: false,

@@ -1,5 +1,6 @@
 'use client';
 
+import { DirectoryScope } from '@/lib/client/directory-list';
 import { PanelLoader } from '@/components/ui/panel-loader';
 
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
@@ -48,6 +49,6 @@ export function PanelAccess({ module, children }: { module: SchedulingPanelModul
 
   return <>
     <SensitiveModuleSessionManager moduleLabel={module === 'quotes' ? 'Quotes' : 'Customers'} access={access} onAccessLost={loseAccess} />
-    {children}
+    <DirectoryScope.Provider value={access.state}>{children}</DirectoryScope.Provider>
   </>;
 }

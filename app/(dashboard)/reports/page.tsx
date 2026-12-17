@@ -333,6 +333,17 @@ function ReportsContent() {
     setLastWeek();
   }, [setLastWeek]);
 
+  const activePageTab: ReportsPageTab = isReportsPageTab(tabParam) ? tabParam : 'overview';
+  const activeFilterTab: ReportsFilterTab = isReportsFilterTab(reportTabParam)
+    ? reportTabParam
+    : reportTabParam === 'inspections'
+      ? 'daily-checks'
+      : isReportsFilterTab(tabParam)
+      ? tabParam
+      : tabParam === 'inspections'
+        ? 'daily-checks'
+      : 'timesheets';
+
   const fetchSuggestedReports = useCallback(async (allowSeed = true): Promise<void> => {
     setSuggestionsLoading(true);
 
@@ -387,8 +398,8 @@ function ReportsContent() {
 
   useEffect(() => {
     if (!canViewReports || reportsPermissionLoading) return;
-    void fetchSuggestedReports();
-  }, [canViewReports, reportsPermissionLoading, fetchSuggestedReports]);
+    if (activePageTab === 'overview' && activeFilterTab === 'future') void fetchSuggestedReports();
+  }, [canViewReports, reportsPermissionLoading, fetchSuggestedReports, activePageTab, activeFilterTab]);
 
   useEffect(() => {
     if (reportTabParam === 'inspections') {
@@ -607,17 +618,6 @@ function ReportsContent() {
   }
 
   const isInitialLoading = reportsPermissionLoading || !dateFrom || !dateTo;
-  const activePageTab: ReportsPageTab = isReportsPageTab(tabParam) ? tabParam : 'overview';
-  const activeFilterTab: ReportsFilterTab = isReportsFilterTab(reportTabParam)
-    ? reportTabParam
-    : reportTabParam === 'inspections'
-      ? 'daily-checks'
-      : isReportsFilterTab(tabParam)
-      ? tabParam
-      : tabParam === 'inspections'
-        ? 'daily-checks'
-      : 'timesheets';
-
   if (isInitialLoading) {
     return <PageLoader message="Preparing reports..." />;
   }

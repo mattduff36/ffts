@@ -1,4 +1,5 @@
 'use client';
+import { focusWorkbookControl } from '@/lib/client/workbook-scroll';
 import { WorkbookPhotos } from './PhotoViewer';
 import { PageLoader } from '@/components/ui/page-loader';
 import { PanelLoader } from '@/components/ui/panel-loader';
@@ -36,7 +37,18 @@ interface State {
   settings: PilotSettings;
   settingsVersion: number;
 }
-export function Workspace({ manager, userId, context }: { manager: boolean; userId: string; context?: {run?:string;quote?:string;site?:string;create?:boolean} }) {
+interface WorkspaceProps {
+  manager: boolean;
+  userId: string;
+  context?: { run?: string; quote?: string; site?: string; create?: boolean };
+}
+type Card = Pick<WorkbookRun, 'id' | 'title' | 'site' | 'customer' | 'stage' | 'visitId' | 'visitDate' | 'assignedTo' | 'quoteRef'>;
+interface CardPage { cards: Card[]; more: boolean }
+
+export function Workspace(props: WorkspaceProps) {
+  return <WorkspaceSession key={props.userId + ':' + props.manager} {...props} />;
+}
+function WorkspaceSession({ manager, userId, context }: WorkspaceProps) {
   const query = useSearchParams();
   const [tab, setTab] = useState((context ? null : query.get('view')) || 'work'),
     [data, setData] = useState<State | null>(null),
@@ -53,35 +65,85 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
     [returnId, setReturnId] = useState(''),
     [createId, setCreateId] = useState(''),
     [openedAssessment, setOpenedAssessment] = useState('');
-  const refreshSequence = useRef(0);
-  const refresh = useCallback(async () => {
-    const sequence = ++refreshSequence.current;
-    const d = await command('/api/workbooks');
-    if (sequence !== refreshSequence.current) return;
-    setData(d);
-    if (manager) {
-      const loaded = await command('/api/workbooks/templates');
-      if (sequence === refreshSequence.current) setTemplates(loaded.templates);
-    }
-  }, [manager]);
+  const contextQuote = context ? context.quote : query.get('quote');
+  const contextSite = context ? context.site : query.get('site');
+  const [page, setPage] = useState(0);
+  const [search, setSearch] = useState('');
+  const [followups, setFollowups] = useState<Pick<State, 'events' | 'admin' | 'routing' | 'people'> | null>(null);
+  const [list, setList] = useState<CardPage | null>(null);
+  const [loaded, setLoaded] = useState('');
+  const [sites, setSites] = useState<Pick<SiteChoice, 'id' | 'site_name' | 'customer'>[]>([]);
   useEffect(() => {
+    if (filter === search) return;
+    const timer = setTimeout(() => {
+      setSearch(filter);
+      setPage(0);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [filter, search]);
+
+  const params = new URLSearchParams({ view: 'cards', page: String(page) });
+  if (contextQuote) params.set('quote', contextQuote);
+  if (contextSite) params.set('site', contextSite);
+  if (search) params.set('search', search);
+  const listView = !selected && tab !== 'actions' && tab !== 'reports' && !(tab === 'designer' && manager);
+  const path = tab === 'designer' && manager ? ''
+    : tab === 'actions' ? '/api/workbooks?view=actions'
+    : tab === 'reports' ? '/api/workbooks'
+    : selected ? '/api/workbooks?run=' + encodeURIComponent(selected)
+    : '/api/workbooks?' + params;
+  const refreshSequence = useRef(0);
+  const activePath = useRef(path);
+  const refresh = useCallback(async () => {
+    if (!path || path !== activePath.current) return;
+    const sequence = ++refreshSequence.current;
+    try {
+      const d: State | CardPage | Pick<State, 'events' | 'admin' | 'routing' | 'people'> = await command(path);
+      if (path !== activePath.current || sequence !== refreshSequence.current) return;
+      if ('cards' in d) {
+        setList(d);
+        setData(null);
+        setFollowups(null);
+      } else if (!('runs' in d)) setFollowups(d);
+      else {
+        setData(d);
+        setList(null);
+        setFollowups(null);
+      }
+      setLoaded(path);
+    } catch (failure) {
+      if (path === activePath.current && sequence === refreshSequence.current) throw failure;
+    }
+  }, [path]);
+  useEffect(() => {
+    activePath.current = path;
     refresh().catch((e) => setError(e.message));
-  }, [refresh, tab]);
+    return () => { activePath.current = ''; };
+  }, [path, refresh]);
+
+  const prepareSurvey = useCallback(async () => {
+    const [directory, published] = await Promise.all([
+      command('/api/workbooks?view=sites'),
+      command('/api/workbooks/templates'),
+    ]);
+    setSites(directory.sites);
+    setTemplates(published.templates);
+    setCreateId(crypto.randomUUID());
+    setNewForm(true);
+  }, []);
   const [started, setStarted] = useState(false);
   useEffect(() => {
-    if (!manager || !context?.create || !data || started) return;
+    if (!manager || !context?.create || !list || started) return;
     setStarted(true);
     void act(async () => {
       if (context.quote || context.site) {
         const resolved = await command('/api/workbooks/context', { site:context.site, quote:context.quote });
         setSite(resolved.site);
-        await refresh();
       }
-      setCreateId(crypto.randomUUID());
-      setNewForm(true);
+      await prepareSurvey();
     });
-  }, [manager,context,data,started,refresh]);
-  const run = data?.runs.find((r) => r.id === selected);
+  }, [manager,context,list,started,prepareSurvey]);
+  const run = tab === 'work' && loaded === path && selected ? data?.runs.find((r) => r.id === selected) : undefined;
   const assessmentVisit =
     run?.stage === 'assessment' && run.visitId && run.visitDate && run.assignedTo
       ? [run.id, run.visitId, run.visitDate, run.assignedTo].join(':')
@@ -89,20 +151,11 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
   const showHandover = run?.stage === 'assessment' &&
     (!assessmentVisit || openedAssessment !== assessmentVisit);
   const focusHandover = useCallback((heading: HTMLHeadingElement | null) => {
-    heading?.focus();
+    if (heading) focusWorkbookControl(heading);
   }, []);
-  const contextQuote = (context ? context.quote : query.get('quote')),
-    contextSite = (context ? context.site : query.get('site'));
-  const visible =
-    data?.runs.filter(
-      (r) =>
-        (!contextQuote || r.quoteId === contextQuote) &&
-        (!contextSite || r.siteId === contextSite) &&
-        [r.title, r.site, r.quoteRef, r.customer]
-          .join(' ')
-          .toLowerCase()
-          .includes(filter.toLowerCase())
-    ) || [];
+  const visible = list?.cards ?? data?.runs ?? [];
+  // A full snapshot can still arrive from an older server during a rolling deployment.
+  const actions = followups ?? (data && loaded.includes('view=cards') ? data : null);
   async function mutate(body: Record<string, unknown>) {
     ++refreshSequence.current;
     const result: { run?: WorkbookRun } = await command('/api/workbooks', { id: run?.id, revision: run?.revision, ...body });
@@ -127,7 +180,7 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
       setBusy(false);
     }
   }
-  if (!context && !data && !error) return <PageLoader message="Loading workbooks..." />;
+  if (!context && !loaded && path && !error) return <PageLoader message="Loading workbooks..." />;
   const nav = [
     { id: 'work', label: 'Field work', icon: ClipboardList },
     { id: 'actions', label: 'Follow-ups', icon: Bell },
@@ -170,13 +223,14 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
       {error && (
         <p role="alert" className="mb-4 rounded-lg border border-amber-600 p-3 text-amber-200">
           {error} <button onClick={() => void act(refresh)}>Retry</button>
+          {selected && !run && <button className="ml-3 underline" onClick={() => { setSelected(''); setError(''); }}>Back to field work</button>}
         </p>
       )}
       {tab === 'designer' && manager ? (
         <Library />
-      ) : !data ? (
+      ) : (!loaded || (!listView && loaded !== path && !(tab === 'actions' && actions))) ? (
         error ? null : <PanelLoader message="Loading workbooks..." />
-      ) : tab === 'reports' ? (
+      ) : tab === 'reports' && data ? (
         <Outputs
           events={data.events}
           runs={data.runs}
@@ -191,10 +245,10 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
             await refresh();
           }}
         />
-      ) : tab === 'actions' ? (
+      ) : tab === 'actions' && actions ? (
         <section>
           <h2 className="mb-3 text-xl font-semibold">Follow-ups</h2>
-          {data.admin && (
+          {actions.admin && (
             <details className="mb-4 rounded-lg border border-slate-700 p-3">
               <summary>Office notification recipients</summary>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -204,7 +258,7 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
                     <select
                       aria-label={label}
                       className={box}
-                      value={data.routing.find((r) => r.label === label)?.profile_id || ''}
+                      value={actions.routing.find((r) => r.label === label)?.profile_id || ''}
                       disabled={busy}
                       onChange={(e) =>
                         void act(() =>
@@ -213,7 +267,7 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
                       }
                     >
                       <option value="">Workbook owner</option>
-                      {data.people.map((p) => (
+                      {actions.people.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
                         </option>
@@ -224,9 +278,9 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
               </div>
             </details>
           )}
-          {data.events.length === 0 && <p>No workbook actions are due.</p>}
+          {actions.events.length === 0 && <p>No workbook actions are due.</p>}
           <ul className="space-y-2">
-            {data.events.map((e) => (
+            {actions.events.map((e) => (
               <li
                 key={e.id}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-700 p-3"
@@ -254,7 +308,7 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
             ))}
           </ul>
         </section>
-      ) : run ? (
+      ) : run && data ? (
         <div className="space-y-4">
           <Button
             variant="outline"
@@ -402,7 +456,6 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
                       action: 'follow-on',
                       visitId: returnId,
                     });
-                    await refresh();
                     setSelected(result.id);
                     setReturnId('');
                   })
@@ -487,6 +540,7 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
             {manager && (
               <Button
                 className={schedulingControlStyles.primary}
+                disabled={busy}
                 onClick={() =>
                   void act(async () => {
                     if (!newForm && (contextQuote || contextSite)) {
@@ -495,10 +549,9 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
                         quote: contextQuote,
                       });
                       setSite(ctx.site);
-                      await refresh();
                     }
-                    if (!newForm) setCreateId(crypto.randomUUID());
-                    setNewForm((v) => !v);
+                    if (!newForm) await prepareSurvey();
+                    else setNewForm(false);
                   })
                 }
               >
@@ -521,7 +574,6 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
                     siteId: site,
                     templateId: template || templates[0]?.id,
                   });
-                  await refresh();
                   setSelected(result.id);
                   setNewForm(false);
                   setTitle('');
@@ -547,15 +599,15 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
                   value={site}
                   onChange={(e) => setSite(e.target.value)}
                 >
-                  <option value="">{data.sites.length ? 'Choose a customer site' : 'Choose a site in Customers first'}</option>
-                  {data.sites.map((s) => (
+                  <option value="">{sites.length ? 'Choose a customer site' : 'Choose a site in Customers first'}</option>
+                  {sites.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.customer} · {s.site_name}
                     </option>
                   ))}
                 </select>
               </label>
-              {!data.sites.length && <p className="text-sm text-muted-foreground">Open a saved site in <a className="underline" href="/customers">Customers</a> and select Site surveys to start its first survey.</p>}
+              {!sites.length && <p className="text-sm text-muted-foreground">Open a saved site in <a className="underline" href="/customers">Customers</a> and select Site surveys to start its first survey.</p>}
               <label>
                 Published template
                 <select
@@ -575,7 +627,7 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
               <div className="self-end">
                 <Button
                   className={schedulingControlStyles.primary}
-                  disabled={busy || !templates.length || !data.sites.length}
+                  disabled={busy || !templates.length || !sites.length}
                 >
                   Open survey
                 </Button>
@@ -589,9 +641,10 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
             value={filter}
             onChange={(e) => { trackSiteUsageAction('workbook_search'); setFilter(e.target.value); }}
           />
+          {loaded !== path && !(error && !list && data && !selected) ? (error ? null : <PanelLoader message="Updating workbooks…" />) : <>
           {!visible.length && (
             <p className="rounded-lg border border-slate-700 p-5 text-slate-300">
-              {filter ? 'No matching workbooks.' : 'No workbooks here yet.'}
+              {search || page ? 'No matching workbooks.' : 'No workbooks here yet.'}
             </p>
           )}
           <ul className="grid gap-3 lg:grid-cols-2">
@@ -620,6 +673,14 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
               </li>
             ))}
           </ul>
+          {(page > 0 || list?.more) && (
+            <nav aria-label="Field work pages" className="flex items-center gap-3">
+              <Button variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>Previous</Button>
+              <span>Page {page + 1}</span>
+              <Button variant="outline" disabled={!list?.more} onClick={() => setPage(page + 1)}>Next</Button>
+            </nav>
+          )}
+          </>}
         </section>
       )}
     </AppPageShell>

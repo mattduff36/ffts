@@ -8,6 +8,10 @@ const { mockCanAccess, mockRunHierarchyValidation } = vi.hoisted(() => {
   };
 });
 
+// This route passes a client through to the mocked validator. Keep the
+// contract test independent of application credentials and real clients.
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({}) }));
+
 vi.mock('@/lib/utils/rbac', () => ({
   canEffectiveRoleAccessModule: mockCanAccess,
 }));

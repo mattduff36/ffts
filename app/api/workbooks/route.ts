@@ -2,12 +2,20 @@ import { requireSensitiveModuleAccess } from '@/lib/server/sensitive-module-acce
 import { NextResponse } from 'next/server';
 import { withFinanceDb } from '@/lib/server/job-finance-db';
 import { pilotActor, pilotFailure, localMutation, PilotError } from '@/lib/server/workbooks-access';
-import { readPilot, changePilot } from '@/lib/server/workbooks-store';
+import { readPilot, readWorkbookCards, readWorkbookSites, readWorkbookFollowups, changePilot } from '@/lib/server/workbooks-store';
 export const dynamic = 'force-dynamic';
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const actor = await pilotActor();
-    return NextResponse.json(await withFinanceDb((db) => readPilot(db, actor)), {
+    const params = new URL(req.url).searchParams;
+    const result = params.get('view') === 'cards'
+      ? await withFinanceDb((db) => readWorkbookCards(db, actor, params))
+      : params.get('view') === 'actions'
+      ? await withFinanceDb((db) => readWorkbookFollowups(db, actor))
+      : params.get('view') === 'sites'
+      ? await withFinanceDb((db) => readWorkbookSites(db, actor), true)
+      : await withFinanceDb((db) => readPilot(db, actor, params.get('run')));
+    return NextResponse.json(result, {
       headers: { 'Cache-Control': 'private, no-store' },
     });
   } catch (e) {

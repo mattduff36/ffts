@@ -1,5 +1,6 @@
 'use client';
 
+import { useModulePreload } from '@/lib/hooks/useModulePreload';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useCallback } from 'react';
 import { Navbar } from '@/components/layout/Navbar';
@@ -86,6 +87,7 @@ function DashboardLayoutShell({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { profile, loading: authLoading } = useAuth();
+  useModulePreload(pathname, Boolean(profile) && !authLoading);
   const clientServiceOutage = useClientServiceOutage();
   const { tabletModeEnabled, tabletModeInfoOpen, dismissTabletModeInfo } = useTabletMode();
   const lastTrackedPathRef = useRef<string>('');

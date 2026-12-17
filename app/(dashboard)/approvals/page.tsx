@@ -215,7 +215,7 @@ function ApprovalsContent() {
     includeArchived: false,
     status: absenceStatusFilter === 'all' ? undefined : absenceStatusFilter,
   }), [absenceStatusFilter]);
-  const { data: absences, isLoading: absencesLoading } = useAllAbsences(allAbsenceFilters);
+  const { data: absences, isLoading: absencesLoading } = useAllAbsences(canViewApprovals && !absenceSecondaryLoading ? allAbsenceFilters : undefined);
   const approveAbsence = useApproveAbsence();
   const processAbsence = useProcessAbsence();
   const rejectAbsence = useRejectAbsence();
@@ -320,7 +320,7 @@ function ApprovalsContent() {
     async function loadEmployees() {
       setEmployeesLoading(true);
       try {
-        const directory = await fetchUserDirectory({ includeRole: true, limit: 500 });
+        const directory = await fetchUserDirectory({ includeRole: true, limit: 500 }, profile);
         if (!isMounted) return;
 
         setEmployees(
@@ -350,7 +350,7 @@ function ApprovalsContent() {
     return () => {
       isMounted = false;
     };
-  }, [canViewApprovals]);
+  }, [canViewApprovals, profile]);
 
   const scopedAbsences = useMemo(() => {
     if (!canAuthoriseBookings) return [] as AbsenceWithRelations[];
@@ -664,9 +664,9 @@ function ApprovalsContent() {
         router.push('/dashboard');
         return;
       }
-      fetchApprovals();
+      if (!absenceSecondaryLoading && !employeesLoading) void fetchApprovals();
     }
-  }, [canViewApprovals, permissionLoading, router, fetchApprovals]);
+  }, [canViewApprovals, permissionLoading, router, fetchApprovals, absenceSecondaryLoading, employeesLoading]);
 
   useSoftRefresh(
     () => fetchApprovals(true),

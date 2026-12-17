@@ -61,6 +61,8 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     ] as const) {
       await page.setViewportSize({ width, height });
       const heading = page.getByRole('heading', { name: 'Workbooks', exact: true });
+      // Let mobile viewport resizing and the assessment's initial focus settle before framing.
+      await heading.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       await heading.evaluate((el) => {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         for (let parent = el.parentElement; parent; parent = parent.parentElement) {

@@ -283,7 +283,7 @@ export default function AbsencePage() {
     permissions: absenceSecondarySnapshot?.permissions,
     isAdminTier,
   });
-  const [activeTab, setActiveTab] = useState<'calendar' | 'bookings'>('calendar');
+  const [activeTab, setActiveTab] = useState<'calendar' | 'bookings'>(() => searchParams.get('tab') === 'bookings' ? 'bookings' : 'calendar');
   const [showRequestDialog, setShowRequestDialog] = useState(false);
   const [generationStatus, setGenerationStatus] = useState<GenerationStatus | null>(null);
   const [generationStatusLoading, setGenerationStatusLoading] = useState(true);
@@ -710,7 +710,7 @@ export default function AbsencePage() {
   }, [canLoadAbsencePageData, clearUnavailableError, handleUnavailableError]);
 
   useEffect(() => {
-    if (!canLoadAbsencePageData || !canViewMoreThanOwnBookings) {
+    if (!canLoadAbsencePageData || !canViewMoreThanOwnBookings || activeTab !== 'calendar') {
       setCalendarWorkShiftPatterns({});
       return;
     }
@@ -745,7 +745,7 @@ export default function AbsencePage() {
     return () => {
       cancelled = true;
     };
-  }, [canLoadAbsencePageData, canViewMoreThanOwnBookings]);
+  }, [canLoadAbsencePageData, canViewMoreThanOwnBookings, activeTab]);
 
   useEffect(() => {
     if (isSecondaryContextLoading) return;

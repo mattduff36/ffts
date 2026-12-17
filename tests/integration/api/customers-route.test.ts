@@ -44,7 +44,8 @@ vi.mock('@/lib/server/sensitive-module-access', () => ({
 
 function createCustomerListQuery(rows: Array<Record<string, unknown>>) {
   const range = vi.fn().mockResolvedValue({ data: rows, error: null });
-  const order = vi.fn().mockReturnValue({ range });
+  const order = vi.fn();
+  order.mockReturnValue({ order, range });
   const select = vi.fn().mockReturnValue({ order });
 
   return { select, order, range };

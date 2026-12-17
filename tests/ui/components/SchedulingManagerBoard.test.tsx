@@ -845,7 +845,7 @@ describe('SchedulingManagerBoard', () => {
     expect(screen.getByTestId('quotes-sensitive-pin-gate')).toBeInTheDocument();
   });
 
-  it('loads protected scheduling data immediately after the PIN unlocks', async () => {
+  it('loads protected projects on PIN unlock and requests manager metadata only when creating a project', async () => {
     sensitiveAccessState.unlocked = false;
     sensitiveAccessState.canAccess = false;
     const { rerenderBoard } = renderBoard();
@@ -856,13 +856,12 @@ describe('SchedulingManagerBoard', () => {
     rerenderBoard();
 
     await waitFor(() => expect(mockFetchProjectCandidates).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(
-        vi.mocked(globalThis.fetch).mock.calls.some(([input]) =>
-          String(input).includes('/api/quotes/metadata')
-        )
-      ).toBe(true)
+    const metadataRequested = () => vi.mocked(globalThis.fetch).mock.calls.some(([input]) =>
+      String(input).includes('/api/quotes/metadata')
     );
+    expect(metadataRequested()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'New Project Number' }));
+    await waitFor(() => expect(metadataRequested()).toBe(true));
     expect(screen.queryByTestId('quotes-sensitive-pin-gate')).not.toBeInTheDocument();
   });
 

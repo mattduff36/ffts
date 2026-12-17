@@ -1,5 +1,7 @@
 'use client';
 
+import { clearDirectoryLists } from '@/lib/client/directory-list';
+
 import {
   createContext,
   useCallback,
@@ -317,6 +319,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     previousUserIdRef.current = null;
     sessionSnapshotRef.current = getUnauthenticatedSessionSnapshot();
     setUser(null);
+    clearDirectoryLists();
     setProfile(null);
     setEffectiveRole(null);
     setEffectiveRoleLoading(false);
@@ -377,7 +380,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
       return transition;
     }
 
+    clearDirectoryLists();
     if (transition.userChanged && previousSnapshot?.userId) {
+      // Drop the previous identity's cached rows before a different account can render.
+      queryClient.clear();
       clearViewAsSelection();
       localStorage.removeItem(`role_cache_${previousSnapshot.userId}`);
     }

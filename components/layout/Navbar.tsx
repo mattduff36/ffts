@@ -590,7 +590,7 @@ export function Navbar() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {tabletModeEnabled ? (
             <div className="flex items-center h-16">
-              <Link
+              <Link prefetch={false} data-module-link=""
                 href="/dashboard"
                 className="flex items-center gap-2 group"
               >
@@ -606,7 +606,7 @@ export function Navbar() {
           ) : (
           <div className="flex items-center h-16">
             {/* Mobile brand logo */}
-            <Link 
+            <Link prefetch={false} data-module-link=""
               href="/dashboard" 
               className="md:hidden flex items-center gap-2 mr-4 group"
               onClick={() => setMobileMenuOpen(false)}
@@ -615,7 +615,7 @@ export function Navbar() {
             </Link>
 
             {/* Desktop brand logo */}
-            <Link
+            <Link prefetch={false} data-module-link=""
               href="/dashboard"
               className="hidden md:flex flex-shrink-0 items-center gap-2 mr-4 group"
             >
@@ -630,7 +630,7 @@ export function Navbar() {
                 const activeColors = getNavItemActiveColors(item.href);
                 const iconColorClass = getNavItemIconColor(item.href);
                 return (
-                  <Link
+                  <Link prefetch={false} data-module-link=""
                     key={item.href}
                     href={item.href}
                     title={item.label}
@@ -702,7 +702,7 @@ export function Navbar() {
                       maxHeight: `${desktopMenuPosition.maxHeight}px`,
                     }}
                   >
-                    <Link
+                    <Link prefetch={false} data-module-link=""
                       href="/profile"
                       className={`flex items-center px-3 py-2 text-lg font-medium rounded-md ${
                         isLinkActive('/profile')
@@ -738,7 +738,7 @@ export function Navbar() {
                       )}
                     </button>
 
-                    <Link
+                    <Link prefetch={false} data-module-link=""
                       href="/help"
                       className={`flex items-center px-3 py-2 text-lg font-medium rounded-md ${
                         isLinkActive('/help')
@@ -831,7 +831,7 @@ export function Navbar() {
                     const activeColors = getNavItemActiveColors(item.href);
                     const iconColorClass = getNavItemIconColor(item.href);
                     return (
-                      <Link
+                      <Link prefetch={false} data-module-link=""
                         key={item.href}
                         href={item.href}
                         onClick={() => setMobileMenuOpen(false)}
@@ -857,7 +857,7 @@ export function Navbar() {
                       const iconColorClass = getNavItemIconColor(item.href);
                       const badgeCount = item.href === '/absence/manage' ? pendingAbsenceCount : 0;
                       return (
-                        <Link
+                        <Link prefetch={false} data-module-link=""
                           key={item.href}
                           href={item.href}
                           onClick={() => setMobileMenuOpen(false)}
@@ -884,7 +884,7 @@ export function Navbar() {
             <div className="pt-4 pb-3 border-t border-border/50">
               <div className={`px-2 grid gap-3 ${hasMobileDeveloperLinks ? 'grid-cols-2' : 'grid-cols-1'}`}>
                 <div className="space-y-1">
-                  <Link
+                  <Link prefetch={false} data-module-link=""
                     href="/profile"
                     onClick={() => setMobileMenuOpen(false)}
                     className={`flex items-center px-3 py-2 text-lg font-medium rounded-md ${
@@ -920,7 +920,7 @@ export function Navbar() {
                     )}
                   </button>
 
-                  <Link
+                  <Link prefetch={false} data-module-link=""
                     href="/help"
                     onClick={() => setMobileMenuOpen(false)}
                     className={`flex items-center px-3 py-2 text-lg font-medium rounded-md ${
@@ -963,7 +963,7 @@ export function Navbar() {
                       Active Now
                     </button>
 
-                    <Link
+                    <Link prefetch={false} data-module-link=""
                       href="/debug"
                       onClick={() => setMobileMenuOpen(false)}
                       className={`flex items-center px-3 py-2 text-lg font-medium rounded-md ${

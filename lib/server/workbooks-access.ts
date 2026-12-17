@@ -7,7 +7,8 @@ import { requireSchedulingAccess } from '@/lib/server/scheduling-auth';
 export class PilotError extends Error {
   constructor(
     message: string,
-    readonly status = 400
+    readonly status = 400,
+    readonly issues?: import('@/lib/workbooks/validation').ValidationIssue[]
   ) {
     super(message);
   }
@@ -29,7 +30,7 @@ export function managerOnly(actor: Actor) {
 }
 export function pilotFailure(error: unknown) {
   if (error instanceof PilotError)
-    return NextResponse.json({ error: error.message }, { status: error.status });
+    return NextResponse.json({ error: error.message, ...(error.issues ? { issues: error.issues } : {}) }, { status: error.status });
   console.error(
     'Private Workbooks request failed',
     error instanceof Error ? error.name : 'Unknown'

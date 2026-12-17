@@ -1,6 +1,6 @@
 'use client';
 
-import { cloneElement, useId, useState, type ReactElement } from 'react';
+import { cloneElement, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -15,7 +15,10 @@ import {
 import { Button as SharedButton, type ButtonProps } from '@/components/ui/button';
 import { schedulingControlStyles } from '@/app/(dashboard)/scheduling/components/scheduling-control-styles';
 import { cn } from '@/lib/utils/cn';
-import { recoverDesignerDraft, storeDesignerDraft } from '@/lib/workbooks/designer-draft';
+import { recoverDesignerCursor, recoverDesignerDraft, storeDesignerDraft, type DesignerCursor } from '@/lib/workbooks/designer-draft';
+import { focusWorkbookControl, restoreWorkbookScroll, workbookScrollTop } from '@/lib/client/workbook-scroll';
+import { requestWorkbookNavigation, useWorkbookLeaveGuard } from './useWorkbookLeaveGuard';
+import { FieldFeedback, ValidationScope, WorkbookValidation, validationTarget } from './ValidationFeedback';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,6 +43,7 @@ import {
   type FieldType,
   type Section,
   type WorkbookTemplate,
+  type TemplateIssue,
 } from '@/lib/workbooks/template';
 
 function Button({ className, variant, ...props }: ButtonProps) {
@@ -443,9 +447,21 @@ function PreviewControl({
   );
 }
 
-function PhonePreview({ template }: { template: WorkbookTemplate }) {
-  const [sectionIndex, setSectionIndex] = useState(0);
+function PhonePreview({ template, sectionId, onSectionChange }: { template: WorkbookTemplate; sectionId: string; onSectionChange: (id: string) => void }) {
+  const [sectionIndex, setSectionIndex] = useState(Math.max(0, template.sections.findIndex((section) => section.id === sectionId)));
   const [rows, setRows] = useState<Record<string, Record<string, unknown>[]>>({});
+  const top = useRef<HTMLDivElement>(null);
+  const changed = useRef(false);
+  useEffect(() => {
+    if (!changed.current) return;
+    const frame = requestAnimationFrame(() => { if (top.current) focusWorkbookControl(top.current); });
+    return () => cancelAnimationFrame(frame);
+  }, [sectionIndex]);
+  function changeSection(index: number) {
+    changed.current = true;
+    setSectionIndex(index);
+    onSectionChange(template.sections[index].id);
+  }
   const section = template.sections[sectionIndex];
   if (!section) return <p>Add a worksheet to preview the workbook.</p>;
   const entries = rows[section.id] ?? [{}];
@@ -459,7 +475,7 @@ function PhonePreview({ template }: { template: WorkbookTemplate }) {
     setRows({ ...rows, [section.id]: updated });
   }
   return (
-    <div className="mx-auto max-w-sm space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-sm">
+    <div ref={top} role="region" aria-label="Mobile field preview" tabIndex={-1} className="mx-auto max-w-sm space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-sm outline-none">
       <div className="flex items-center gap-2 text-sm text-slate-300">
         <Smartphone className="size-4" />
         Field preview · {sectionIndex + 1} of {template.sections.length}
@@ -502,12 +518,12 @@ function PhonePreview({ template }: { template: WorkbookTemplate }) {
           variant="outline"
           type="button"
           disabled={!sectionIndex}
-          onClick={() => setSectionIndex(sectionIndex - 1)}
+          onClick={() => changeSection(sectionIndex - 1)}
         >
           Previous
         </Button>
         {sectionIndex < template.sections.length - 1 ? (
-          <Button type="button" onClick={() => setSectionIndex(sectionIndex + 1)}>
+          <Button type="button" onClick={() => changeSection(sectionIndex + 1)}>
             Next worksheet
           </Button>
         ) : (
@@ -515,7 +531,7 @@ function PhonePreview({ template }: { template: WorkbookTemplate }) {
             type="button"
             variant="outline"
             onClick={() => {
-              setSectionIndex(0);
+              changeSection(0);
               setRows({});
             }}
           >
@@ -531,8 +547,10 @@ export interface DesignerProps {
   templates: WorkbookTemplate[];
   onPublish: (template: WorkbookTemplate) => Promise<void>;
   onRetire?: (templateId: string) => Promise<void>;
-  onSaveDraft?: (template: WorkbookTemplate) => Promise<void>;
+  onSaveDraft?: (template: WorkbookTemplate, cursor?: DesignerCursor) => Promise<void>;
+  onReloadDraft?: () => Promise<{ draft: WorkbookTemplate | null; cursor: DesignerCursor | null }>;
   initialDraft?: WorkbookTemplate | null;
+  initialCursor?: DesignerCursor | null;
   draftOwnerId?: string;
   onDiscardDraft?: () => Promise<void>;
 }
@@ -542,8 +560,10 @@ export default function Designer({
   onRetire,
   onSaveDraft,
   initialDraft,
+  initialCursor,
   draftOwnerId,
   onDiscardDraft,
+  onReloadDraft,
 }: DesignerProps) {
   const [localRecovery] = useState(() => {
     if (!draftOwnerId || typeof window === 'undefined') return null;
@@ -554,6 +574,10 @@ export default function Designer({
     }
   });
   const [serverDraft, setServerDraft] = useState(initialDraft ?? null);
+  const [recoveredCursor] = useState(() => {
+    try { return localRecovery && draftOwnerId ? recoverDesignerCursor(window.sessionStorage, draftOwnerId) : initialCursor; }
+    catch { return null; }
+  });
   const [draft, setDraft] = useState<WorkbookTemplate>(() =>
     structuredClone(localRecovery ?? initialDraft ?? templates[0] ?? newTemplate())
   );
@@ -561,18 +585,68 @@ export default function Designer({
   function remember(next: WorkbookTemplate | null) {
     if (!draftOwnerId) return;
     try {
-      storeDesignerDraft(window.sessionStorage, draftOwnerId, next);
+      storeDesignerDraft(window.sessionStorage, draftOwnerId, next, Date.now(), cursor());
       setRecoverable(true);
     } catch {
       setRecoverable(false);
     }
   }
   const [view, setView] = useState<'edit' | 'flow' | 'preview'>('edit');
-  const [sectionId, setSectionId] = useState(draft.sections[0]?.id);
-  const [fieldId, setFieldId] = useState(draft.sections[0]?.fields[0]?.id);
+  const [sectionId, setSectionId] = useState(recoveredCursor?.sectionId ?? draft.sections[0]?.id);
+  const [fieldId, setFieldId] = useState(recoveredCursor?.fieldId ?? draft.sections[0]?.fields[0]?.id);
   const [dirty, setDirty] = useState(!!localRecovery);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [privatePhase, setPrivatePhase] = useState<'pending' | 'saving' | 'saved' | 'error'>('saved');
+  const [draftConflict, setDraftConflict] = useState(Boolean(localRecovery && initialDraft &&
+    JSON.stringify(localRecovery) !== JSON.stringify(initialDraft)));
+  const [conflictRecovery, setConflictRecovery] = useState<{ draft: WorkbookTemplate | null; cursor: DesignerCursor | null } | null>(null);
+  const flight = useRef<Promise<void> | null>(null);
+  const saved = useRef('');
+  const savedBody = useRef('');
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  const currentServerDraft = useRef(serverDraft);
+  currentServerDraft.current = serverDraft;
+  const active = useRef(true);
+  const editor = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
+  const [scrollRequest, setScrollRequest] = useState<DesignerCursor | 'top' | null>(recoveredCursor ?? null);
+  function cursor(): DesignerCursor {
+    return { sectionId: sectionId ?? '', fieldId: fieldId ?? '', scrollTop: root.current ? workbookScrollTop(root.current) : 0 };
+  }
+  const liveCursor = useRef(cursor);
+  liveCursor.current = cursor;
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!scrollRequest) return;
+    const frame = requestAnimationFrame(() => {
+      if (scrollRequest === 'top') { if (editor.current) focusWorkbookControl(editor.current); }
+      else if (root.current) restoreWorkbookScroll(root.current, scrollRequest.scrollTop);
+      setScrollRequest(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [scrollRequest]);
   const [errors, setErrors] = useState<string[]>([]);
+  const [validationIssues, setValidationIssues] = useState<TemplateIssue[]>([]);
+  const [invalidTarget, setInvalidTarget] = useState<TemplateIssue | null>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const errorSummary = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!invalidTarget) return;
+    const frame = requestAnimationFrame(() => {
+      const target = invalidTarget.sectionId && invalidTarget.fieldId ?
+        document.getElementById(validationTarget({ sectionId: invalidTarget.sectionId, fieldId: invalidTarget.fieldId })) : null;
+      const control = target?.querySelector<HTMLElement>('input,textarea,select') ??
+        (invalidTarget.sectionId ? editor.current?.querySelector<HTMLElement>('input,textarea,select,button') : nameInput.current);
+      if (control) focusWorkbookControl(control);
+      setInvalidTarget(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [invalidTarget]);
   const [status, setStatus] = useState(
     localRecovery
       ? 'Restored edits from this tab.'
@@ -590,11 +664,14 @@ export default function Designer({
   ];
   const nextVersion = published ? draft.version + 1 : draft.version;
   function change(next: WorkbookTemplate) {
+    latestDraft.current = next;
     remember(next);
     setDraft(next);
     setDirty(true);
     setErrors([]);
+    setValidationIssues([]);
     setStatus('');
+    if (!draftConflict) setPrivatePhase('pending');
   }
   function editSection(patch: Partial<Section>) {
     change({
@@ -608,12 +685,20 @@ export default function Designer({
   function load(next: WorkbookTemplate, unsaved = false) {
     remember(unsaved ? next : null);
     setDraft(structuredClone(next));
+    latestDraft.current = next;
     setSectionId(next.sections[0]?.id);
     setFieldId(next.sections[0]?.fields[0]?.id);
     setDirty(unsaved);
     setStatus('');
     setErrors([]);
+    setValidationIssues([]);
     setView('edit');
+    saved.current = '';
+    savedBody.current = '';
+    setDraftConflict(false);
+    setConflictRecovery(null);
+    setPrivatePhase(unsaved ? 'pending' : 'saved');
+    setScrollRequest('top');
   }
   const [confirmation, setConfirmation] = useState<{
     title: string;
@@ -622,38 +707,99 @@ export default function Designer({
     run: () => void;
   } | null>(null);
   function switchWorkbook(go: () => void) {
-    if (!dirty) {
-      go();
+    requestWorkbookNavigation(go);
+  }
+  async function savePrivate() {
+    if (!onSaveDraft) throw new Error('Private draft saving is unavailable.');
+    if (busyRef.current) throw new Error('Wait for the current workbook operation.');
+    if (draftConflict) throw new Error('Review the changed private draft before saving.');
+    while (flight.current) await flight.current;
+    if (busyRef.current || draftConflict) throw new Error('Wait for the current operation or review the changed draft.');
+    const work = async () => {
+      do {
+        const snapshot = structuredClone(latestDraft.current);
+        const position = liveCursor.current();
+        const fingerprint = JSON.stringify([snapshot, position]);
+        if (saved.current === fingerprint) break;
+        setPrivatePhase('saving');
+        await onSaveDraft(snapshot, position);
+        saved.current = fingerprint;
+        savedBody.current = JSON.stringify(snapshot);
+        currentServerDraft.current = snapshot;
+        setServerDraft(snapshot);
+      } while (active.current && !busyRef.current && JSON.stringify(latestDraft.current) !== savedBody.current);
+      if (active.current) {
+        if (JSON.stringify(latestDraft.current) === savedBody.current) {
+          setDirty(false);
+          remember(null);
+        }
+        setPrivatePhase('saved');
+        setStatus('Private draft saved to FFTS. Not published.');
+        setErrors([]);
+      }
+    };
+    const pending = work();
+    flight.current = pending;
+    try { await pending; }
+    catch (failure) {
+      if (active.current) {
+        setPrivatePhase('error');
+        setErrors([failure instanceof Error ? failure.message : 'Private draft could not be saved. Your edits are retained.']);
+        if (failure instanceof Error && 'status' in failure && failure.status === 409) setDraftConflict(true);
+      }
+      throw failure;
+    } finally { if (flight.current === pending) flight.current = null; }
+  }
+  const savePrivateRef = useRef(savePrivate);
+  savePrivateRef.current = savePrivate;
+  const fingerprint = JSON.stringify(draft);
+  useEffect(() => {
+    if (!onSaveDraft || !dirty || busy || draftConflict || privatePhase === 'saving' || privatePhase === 'error') return;
+    const timeout = setTimeout(() => void savePrivateRef.current().catch(() => undefined), 1500);
+    return () => clearTimeout(timeout);
+  }, [onSaveDraft, dirty, busy, draftConflict, privatePhase, fingerprint]);
+  const positionSave = useRef(() => {});
+  positionSave.current = () => {
+    if (busyRef.current || draftConflict || dirty || privatePhase === 'error' || flight.current || serverDraft?.id !== draft.id) return;
+    remember(draft);
+    if (onSaveDraft) void savePrivateRef.current().catch(() => undefined);
+  };
+  useEffect(() => {
+    let timeout: ReturnType<typeof setTimeout>;
+    const schedule = () => { clearTimeout(timeout); timeout = setTimeout(() => positionSave.current(), 800); };
+    document.addEventListener('scroll', schedule, true);
+    schedule();
+    return () => { clearTimeout(timeout); document.removeEventListener('scroll', schedule, true); };
+  }, [sectionId, fieldId]);
+  async function save(publish: boolean) {
+    if (!publish) {
+      try { await savePrivate(); } catch { /* The private-save error is shown beside the action. */ }
       return;
     }
-    setConfirmation({
-      title: 'Discard draft changes?',
-      detail: 'Your current edits have not been published.',
-      action: 'Discard changes',
-      run: go,
-    });
-  }
-  async function save(publish: boolean) {
+    if (busyRef.current) return;
+    if (draftConflict) { setErrors(['Review the changed private draft before publishing.']); return; }
     const candidate = { ...draft, name: draft.name.trim(), version: nextVersion };
-    const problems = validateTemplate(candidate);
+    const details: TemplateIssue[] = [];
+    const problems = validateTemplate(candidate, details);
     if (publish && problems.length) {
       setStatus('');
       setErrors(problems);
+      setValidationIssues(details);
+      requestAnimationFrame(() => errorSummary.current?.focus());
       return;
     }
     setBusy(true);
+    busyRef.current = true;
     setErrors([]);
     setStatus('');
     try {
+      if (flight.current) await flight.current;
       if (publish) {
         await onPublish(candidate);
         setDraft(candidate);
-        if (serverDraft?.id === draft.id) setServerDraft(null);
+        setServerDraft((current) => current?.id === candidate.id ? null : current);
+        if (currentServerDraft.current?.id === candidate.id) currentServerDraft.current = null;
         setStatus('Published version ' + candidate.version + '.');
-      } else {
-        await onSaveDraft?.(draft);
-        setServerDraft(structuredClone(draft));
-        setStatus('Draft saved.');
       }
       remember(null);
       setDirty(false);
@@ -662,46 +808,68 @@ export default function Designer({
         err instanceof Error ? err.message : 'Could not save the workbook. Please try again.',
       ]);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
   async function retire() {
-    if (!onRetire || !published) return;
+    if (!onRetire || !published || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
+      if (flight.current) await flight.current;
       await onRetire(published.id);
-      if (serverDraft?.id === published.id) setServerDraft(null);
+      setServerDraft((current) => current?.id === published.id ? null : current);
+      if (currentServerDraft.current?.id === published.id) currentServerDraft.current = null;
       load(latest.find((t) => t.id !== published.id) ?? newTemplate());
       setStatus('Workbook retired.');
     } catch (err) {
       setErrors([err instanceof Error ? err.message : 'Could not retire this workbook.']);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
-  async function discard() {
+  async function discard(throwFailure = false) {
+    if (busyRef.current) throw new Error('Wait for the current workbook operation.');
+    busyRef.current = true;
     setBusy(true);
     try {
-      if (serverDraft?.id === draft.id) {
-        await onDiscardDraft?.();
+      if (flight.current) {
+        try { await flight.current; } catch { /* The versioned discard still has to confirm ownership. */ }
+      }
+      if (currentServerDraft.current?.id === draft.id) {
+        if (!onDiscardDraft) throw new Error('Private draft discard is unavailable. Stay here and retry.');
+        await onDiscardDraft();
+        currentServerDraft.current = null;
         setServerDraft(null);
       }
       load(published ?? latest[0] ?? newTemplate());
       setStatus('Draft discarded.');
     } catch (err) {
       setErrors([err instanceof Error ? err.message : 'Could not discard the saved draft.']);
+      if (throwFailure) throw err;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
   const hasDraft = dirty || serverDraft?.id === draft.id;
+  const leaveDialog = useWorkbookLeaveGuard({
+    id: 'workbook-designer:' + (draftOwnerId ?? 'guest'),
+    dirty: dirty || busy || privatePhase === 'saving',
+    save: savePrivate,
+    discard: () => discard(true),
+  });
   const subViews = [
     { id: 'edit', label: 'Questions', icon: Pencil },
     { id: 'flow', label: 'Flow', icon: GitBranch },
     { id: 'preview', label: 'Preview', icon: Smartphone },
   ] as const;
   return (
-    <section aria-label="Workbook designer" className="min-w-0 space-y-4">
+    <WorkbookValidation.Provider value={{ issues: validationIssues.map((issue) => ({ ...issue, sectionId: issue.sectionId ?? '' })), sectionId: '' }}>
+    <section ref={root} aria-label="Workbook designer" className="min-w-0 space-y-4">
+      {leaveDialog}
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         <div className={panel}>
           <div className="flex flex-wrap items-end gap-2">
@@ -736,10 +904,10 @@ export default function Designer({
               type="button"
               variant="outline"
               onClick={() =>
-                load(
+                switchWorkbook(() => load(
                   { ...structuredClone(draft), id: id(), name: draft.name + ' copy', version: 1 },
                   true
-                )
+                ))
               }
             >
               <Copy />
@@ -796,6 +964,8 @@ export default function Designer({
           </div>
           <Labeled title="Workbook name">
             <Input
+              ref={nameInput}
+              aria-invalid={validationIssues.some((issue) => !issue.sectionId) || undefined}
               value={draft.name}
               onChange={(e) => change({ ...draft, name: e.target.value })}
             />
@@ -823,7 +993,7 @@ export default function Designer({
         {view === 'flow' ? (
           <MapView template={draft} />
         ) : view === 'preview' ? (
-          <PhonePreview template={draft} />
+          <PhonePreview template={draft} sectionId={sectionId ?? ''} onSectionChange={setSectionId} />
         ) : (
           <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(14rem,0.38fr)_minmax(0,1fr)]">
             <aside className={panel}>
@@ -843,10 +1013,11 @@ export default function Designer({
                     onClick={() => {
                       setSectionId(s.id);
                       setFieldId(s.fields[0]?.id);
+                      setScrollRequest('top');
                     }}
                   >
                     <BookOpen className="size-4 shrink-0" />
-                    <span className="min-w-0 break-words">{s.title || 'Untitled worksheet'}</span>
+                    <span className="min-w-0 break-words">{s.title || 'Untitled worksheet'}{validationIssues.some((issue) => issue.sectionId === s.id) ? ` (${validationIssues.filter((issue) => issue.sectionId === s.id).length} errors)` : ''}</span>
                   </button>
                 ))}
               </div>
@@ -858,6 +1029,7 @@ export default function Designer({
                   change({ ...draft, sections: [...draft.sections, s] });
                   setSectionId(s.id);
                   setFieldId(s.fields[0].id);
+                  setScrollRequest('top');
                 }}
               >
                 <Plus />
@@ -865,7 +1037,7 @@ export default function Designer({
               </Button>
             </aside>
             {section && (
-              <div className={panel}>
+              <div ref={editor} tabIndex={-1} className={cn(panel, 'outline-none')}>
                 <Labeled title="Worksheet title">
                   <Input
                     value={section.title}
@@ -931,11 +1103,11 @@ export default function Designer({
                 </Labeled>
                 {field && (
                   <>
-                    <QuestionEditor
+                    <ValidationScope sectionId={section.id}><FieldFeedback fieldId={field.id}><QuestionEditor
                       field={field}
                       sources={optionSources(draft, section, field)}
                       onChange={editField}
-                    />
+                    /></FieldFeedback></ValidationScope>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Move
                         label="question"
@@ -990,19 +1162,53 @@ export default function Designer({
       <div className="sticky bottom-0 z-10 space-y-2 rounded-lg border border-slate-700 bg-slate-900 p-3">
         {errors.length > 0 && (
           <div
+            ref={errorSummary}
+            tabIndex={-1}
             className="max-h-24 overflow-y-auto rounded-md border border-red-500/60 p-2 text-sm"
             role="alert"
           >
             <ul className="list-disc space-y-1 pl-4">
-              {errors.map((e) => (
-                <li key={e}>{e}</li>
+              {(validationIssues.length ? validationIssues : errors.map<TemplateIssue>((message) => ({ message }))).map((issue, index) => (
+                <li key={index}>{validationIssues.length ? <button type="button" className="text-left underline" onClick={() => {
+                  setView('edit');
+                  if (issue.sectionId) setSectionId(issue.sectionId);
+                  setFieldId(issue.fieldId ?? '');
+                  setInvalidTarget({ ...issue });
+                }}>{issue.message}</button> : issue.message}</li>
               ))}
             </ul>
           </div>
         )}
+        {draftConflict && <div className="space-y-2 text-sm">
+          <p>Your edits remain in this tab. Review the saved private draft before replacing either copy.</p>
+          <Button type="button" variant="outline" disabled={!onReloadDraft || busy} onClick={() => {
+            void onReloadDraft?.().then(setConflictRecovery).catch((failure: Error) => setErrors([failure.message]));
+          }}>Review saved private draft</Button>
+          {conflictRecovery && <>
+            <details><summary>Saved private draft</summary><pre className="max-h-40 overflow-auto whitespace-pre-wrap">{JSON.stringify(conflictRecovery.draft, null, 2)}</pre></details>
+            <Button type="button" variant="outline" onClick={() => {
+              const selected = conflictRecovery;
+              load(selected.draft ?? published ?? newTemplate());
+              setServerDraft(selected.draft);
+              currentServerDraft.current = selected.draft;
+              if (selected.cursor) {
+                setSectionId(selected.cursor.sectionId);
+                setFieldId(selected.cursor.fieldId);
+                setScrollRequest({ ...selected.cursor });
+              }
+            }}>Use saved private draft</Button>
+            <Button type="button" variant="outline" onClick={() => {
+              setDraftConflict(false);
+              setConflictRecovery(null);
+              saved.current = '';
+              setPrivatePhase('pending');
+              setDirty(true);
+            }}>Replace saved draft with my edits</Button>
+          </>}
+        </div>}
         <div className="flex flex-wrap items-center justify-between gap-2 px-7 sm:px-2">
           <span role="status" className="text-sm text-slate-300">
-            {status ||
+            {privatePhase === 'saving' ? 'Saving private draft…' : privatePhase === 'error' ? 'Private draft not saved. Your edits are retained.' : status ||
               (dirty
                 ? recoverable
                   ? 'Unpublished changes'
@@ -1016,12 +1222,14 @@ export default function Designer({
               <Button
                 type="button"
                 variant="outline"
-                disabled={busy || !dirty}
+                disabled={busy || privatePhase === 'saving' || !dirty || draftConflict}
                 onClick={() => save(false)}
               >
                 Save draft
               </Button>
             )}
+            {onSaveDraft && privatePhase === 'error' && !draftConflict && <Button type="button" variant="outline" disabled={busy}
+              onClick={() => void savePrivate().catch(() => undefined)}>Retry private save</Button>}
             <Button
               type="button"
               disabled={busy || (!hasDraft && !!published)}
@@ -1059,5 +1267,6 @@ export default function Designer({
         </AlertDialogContent>
       </AlertDialog>
     </section>
+    </WorkbookValidation.Provider>
   );
 }

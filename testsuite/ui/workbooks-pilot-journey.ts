@@ -205,7 +205,7 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     const save = p.waitForResponse(
       (r) => new URL(r.url()).pathname === '/api/workbooks' && r.request().method() === 'POST'
     );
-    await btn(p, 'Save draft').click();
+    await btn(p, 'Save to workbook').click();
     const saved = await save;
     if (!saved.ok())
       throw new Error('Survey draft ' + saved.status() + ': ' + (await saved.text()).slice(0, 230));
@@ -345,7 +345,19 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
       await c.mouse.up();
       await signatureField.getByRole('button', { name: 'Save Signature' }).tap();
     }
+    const submitted = c.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/workbooks' &&
+      response.request().method() === 'POST' &&
+      response.request().postDataJSON()?.action === 'advance' &&
+      response.request().postDataJSON()?.id === opened.id);
     await btn(c, 'Submit assessment').tap();
+    const assessmentResponse = await submitted;
+    expect(assessmentResponse.status(), await assessmentResponse.text()).toBe(200);
+    expect((await assessmentResponse.json()).run).toMatchObject({ id: opened.id, stage: 'job-sheet' });
+    const afterAssessment = await c.request.get('/api/workbooks');
+    expect(afterAssessment.status()).toBe(200);
+    expect((await afterAssessment.json()).runs.find((run: { id: string }) => run.id === opened.id))
+      .toMatchObject({ stage: 'job-sheet' });
     await expect(btn(c, 'Issue job sheet')).toBeVisible({ timeout: 30000 });
     await frame(c, '04-job-sheet');
     for (let i = 1; i <= 4; i++)

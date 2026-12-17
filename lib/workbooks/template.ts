@@ -77,51 +77,67 @@ const validKey = (v: unknown): v is string =>
   /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(v) &&
   !['constructor', 'prototype', '__proto__'].includes(v);
 
-export function validateTemplate(input: unknown): string[] {
+export interface TemplateIssue {
+  message: string;
+  sectionId?: string;
+  fieldId?: string;
+}
+export function validateTemplate(input: unknown, issues: TemplateIssue[] = []): string[] {
   if (!isObject(input)) return ['Enter a workbook definition.'];
   const errors: string[] = [];
-  if (!validKey(input.id)) errors.push('Workbook identifier is invalid.');
-  if (!named(input.name)) errors.push('Enter a workbook name.');
+  let sectionId: string | undefined;
+  let fieldId: string | undefined;
+  const report = (message: string) => {
+    errors.push(message);
+    issues.push({ message, sectionId, fieldId });
+  };
+  if (!validKey(input.id)) report('Workbook identifier is invalid.');
+  if (!named(input.name)) report('Enter a workbook name.');
   if (!Number.isSafeInteger(input.version) || Number(input.version) < 1)
-    errors.push('Enter a positive version number.');
-  if (!Array.isArray(input.sections) || !input.sections.length || input.sections.length > 100)
-    return [...errors, 'Add between 1 and 100 worksheets.'];
+    report('Enter a positive version number.');
+  if (!Array.isArray(input.sections) || !input.sections.length || input.sections.length > 100) {
+    report('Add between 1 and 100 worksheets.');
+    return errors;
+  }
   const sections = new Set<string>();
   const fields = new Map<string, { options: string[]; section: string; repeatable: boolean }>();
   for (const section of input.sections) {
+    sectionId = isObject(section) && typeof section.id === 'string' ? section.id : undefined;
+    fieldId = undefined;
     if (!isObject(section) || !validKey(section.id)) {
-      errors.push('A worksheet identifier is invalid.');
+      report('A worksheet identifier is invalid.');
       continue;
     }
-    if (sections.has(section.id)) errors.push('Worksheet identifiers must be unique.');
+    if (sections.has(section.id)) report('Worksheet identifiers must be unique.');
     sections.add(section.id);
-    if (!named(section.title)) errors.push('Enter a title for every worksheet.');
+    if (!named(section.title)) report('Enter a title for every worksheet.');
     if (section.repeatable !== undefined && typeof section.repeatable !== 'boolean')
-      errors.push('Worksheet repeat setting is invalid.');
+      report('Worksheet repeat setting is invalid.');
     if (!Array.isArray(section.fields) || !section.fields.length || section.fields.length > 200) {
-      errors.push('Each worksheet needs between 1 and 200 questions.');
+      report('Each worksheet needs between 1 and 200 questions.');
       continue;
     }
     for (const field of section.fields) {
+      fieldId = isObject(field) && typeof field.id === 'string' ? field.id : undefined;
       if (!isObject(field) || !validKey(field.id)) {
-        errors.push('A question identifier is invalid.');
+        report('A question identifier is invalid.');
         continue;
       }
       const name = named(field.label) ? field.label : 'Untitled question';
-      if (!named(field.label)) errors.push('Enter a label for every question.');
-      if (fields.has(field.id)) errors.push(name + ' has a duplicate identifier.');
+      if (!named(field.label)) report('Enter a label for every question.');
+      if (fields.has(field.id)) report(name + ' has a duplicate identifier.');
       if (!fieldTypes.includes(field.type as FieldType))
-        errors.push(name + ' has an unsupported answer type.');
+        report(name + ' has an unsupported answer type.');
       if (field.required !== undefined && typeof field.required !== 'boolean')
-        errors.push(name + ' has an invalid required setting.');
+        report(name + ' has an invalid required setting.');
       if (
         field.audience !== undefined &&
         !['internal', 'crew', 'customer'].includes(String(field.audience))
       )
-        errors.push(name + ' has an invalid audience.');
+        report(name + ' has an invalid audience.');
       const opt = field.options;
       if (opt !== undefined && !['choice', 'multi'].includes(String(field.type)))
-        errors.push(name + ' cannot have an answer list for this type.');
+        report(name + ' cannot have an answer list for this type.');
       if (
         opt !== undefined &&
         (!Array.isArray(opt) ||
@@ -129,28 +145,28 @@ export function validateTemplate(input: unknown): string[] {
           !opt.every(named) ||
           new Set(opt).size !== opt.length)
       )
-        errors.push(name + ' needs distinct, non-empty answer options.');
+        report(name + ' needs distinct, non-empty answer options.');
       if (['choice', 'multi'].includes(String(field.type)) && (!Array.isArray(opt) || !opt.length))
-        errors.push('Add at least one answer option to ' + name + '.');
+        report('Add at least one answer option to ' + name + '.');
       if (
         field.alternatives !== undefined &&
         (!Array.isArray(field.alternatives) || !field.condition || field.alternatives.length > 100)
       )
-        errors.push(name + ' has invalid alternative routes.');
+        report(name + ' has invalid alternative routes.');
       const rules: unknown[] = [
         ...(field.condition === undefined ? [] : [field.condition]),
         ...(Array.isArray(field.alternatives) ? field.alternatives : []),
       ];
       for (const rule of rules) {
         if (!isObject(rule) || !validKey(rule.fieldId) || !named(rule.equals)) {
-          errors.push('Complete the branch for ' + name + '.');
+          report('Complete the branch for ' + name + '.');
           continue;
         }
         const source = fields.get(rule.fieldId);
         if (!source || (source.repeatable && source.section !== section.id))
-          errors.push('The branch for ' + name + ' needs an earlier question in scope.');
+          report('The branch for ' + name + ' needs an earlier question in scope.');
         else if (!source.options.includes(rule.equals))
-          errors.push('Choose an existing source answer for ' + name + '.');
+          report('Choose an existing source answer for ' + name + '.');
       }
       fields.set(field.id, {
         options:

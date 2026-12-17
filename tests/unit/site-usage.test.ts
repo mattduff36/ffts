@@ -514,6 +514,8 @@ function workbookFixture(): WorkbookRun {
 async function recordBrowserActions(interact: () => Promise<void>) {
   const events: SiteUsageEventRecord[] = [];
   vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+    if (String(_input).startsWith('/api/workbooks/drafts'))
+      return { ok: true, status: 200, json: async () => ({ draft: null }) };
     events.push(...JSON.parse(String(init?.body)).events);
     return { ok: true, status: 200, json: async () => ({ success: true }) };
   }));
@@ -569,7 +571,7 @@ describe('business action handler wiring', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Add entry' }), { detail: 0 });
       fireEvent.click(screen.getByRole('button', { name: 'Remove entry 2' }), { detail: 0 });
       fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }), { detail: 0 });
-      fireEvent.click(screen.getByRole('button', { name: 'Save draft' }), { detail: 0 });
+      fireEvent.click(screen.getByRole('button', { name: 'Save to workbook' }), { detail: 0 });
       await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Submit survey' }).getAttribute('disabled')).toBeNull());
       fireEvent.click(screen.getByRole('button', { name: 'Submit survey' }), { detail: 0 });
@@ -606,7 +608,7 @@ describe('business action handler wiring', () => {
       fireEvent.change(screen.getByLabelText('Notes (required)'), { target: { value: 'PRIVATE_LOCAL' } });
       view.rerender(createElement(Fieldwork, { ...props, run: { ...run, revision: 2,
         answers: { general: [{ notes: 'PRIVATE_NEWER' }] } } }));
-      fireEvent.click(screen.getByRole('button', { name: 'Save draft' }), { detail: 0 });
+      fireEvent.click(screen.getByRole('button', { name: 'Save to workbook' }), { detail: 0 });
       expect(save).not.toHaveBeenCalled();
       expect(screen.getByRole('alert').textContent).toContain('This workbook changed after you opened it.');
     });

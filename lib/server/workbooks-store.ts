@@ -37,7 +37,7 @@ function label(x: unknown) {
   return x.trim();
 }
 
-function forCrew(run: WorkbookRun): WorkbookRun {
+export function forCrew(run: WorkbookRun): WorkbookRun {
   const sections = run.template.sections
     .map((s) => ({
       ...s,
@@ -370,7 +370,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
         [run.id, 'manual:job-result:' + actor.id, days]
       );
     }
-    return { id: run.id };
+    return { id: run.id, run: actor.admin || (actor.manager && row.owner_id === actor.id) ? run : forCrew(run) };
   }
   if (b.action === 'follow-on') {
     managerOnly(actor);
@@ -544,6 +544,11 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
     run.quoteRef = quote.quote_reference;
     run.quoteMapped = true;
   } else if (b.action === 'save' || b.action === 'advance' || b.action === 'stop') {
+    if (b.privateDraftVersion !== undefined) {
+      const ownDraft = (await db.query('SELECT version FROM workbooks_pilot.run_drafts WHERE actor=$1 AND run_id=$2', [actor.id, run.id])).rows[0];
+      if (!Number.isSafeInteger(b.privateDraftVersion) || (ownDraft?.version ?? 0) !== b.privateDraftVersion)
+        throw new PilotError('Your private draft changed in another tab. Review it before submitting.', 409);
+    }
     if (['complete', 'stopped'].includes(run.stage) || (!actor.manager && run.stage === 'survey'))
       throw new PilotError('This stage is read-only.', 403);
     if (!b.patch || typeof b.patch !== 'object' || Array.isArray(b.patch))
@@ -554,7 +559,7 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
       throw new PilotError('Only the assigned visit lead can submit the signed assessment.', 403);
     run.visitCrew = await visitCrew(db, run);
     const prepared = prepareWorkbookPatch(run, b.patch as Partial<WorkbookRun>, advance, stopping, actor.id);
-    if (prepared.errors.length) throw new PilotError(prepared.errors.join(' '));
+    if (prepared.errors.length) throw new PilotError(prepared.errors.join(' '), 400, prepared.issues);
     if (run.stage === 'job-sheet') {
       const changesResult = prepared.patch.outcome !== run.outcome;
       if ((advance || changesResult) && actor.id !== run.assignedTo &&
@@ -621,11 +626,14 @@ export async function changePilot(db: FinanceDb, actor: Actor, b: Record<string,
   } else throw new PilotError('Unknown operation.');
   run.revision++;
   await persist(db, run, actor, String(b.action));
+  if (['save', 'advance', 'stop'].includes(String(b.action)) && b.privateDraftVersion !== undefined)
+    await db.query('UPDATE workbooks_pilot.run_drafts SET body=NULL,version=version+1,updated_at=now() WHERE actor=$1 AND run_id=$2 AND version=$3',
+      [actor.id, run.id, b.privateDraftVersion]);
   if (
     b.action === 'advance' &&
     run.stage === 'complete' &&
     applicableActions(run, (await settings(db)).settings).has('prepare-report')
   )
     await archiveWorkbookReport(db, run, 'internal');
-  return { id: run.id };
+  return { id: run.id, run: actor.admin || (actor.manager && row.owner_id === actor.id) ? run : forCrew(run) };
 }

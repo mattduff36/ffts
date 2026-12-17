@@ -1,7 +1,8 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Designer from './Designer';
 import type { WorkbookTemplate } from '@/lib/workbooks/template';
+import type { DesignerCursor } from '@/lib/workbooks/designer-draft';
 export async function command(path: string, body?: unknown) {
   const r = await fetch(path, {
     method: body === undefined ? 'GET' : 'POST',
@@ -11,17 +12,26 @@ export async function command(path: string, body?: unknown) {
       : {}),
   });
   const result = await r.json();
-  if (!r.ok) throw new Error(result.error || 'Request failed.');
+  if (!r.ok) throw new WorkbookRequestError(result.error || 'Request failed.', r.status, result.issues);
   return result;
+}
+export class WorkbookRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly issues?: import('@/lib/workbooks/validation').ValidationIssue[]) {
+    super(message);
+  }
 }
 export function Library() {
   const [serverDraft, setServerDraft] = useState<WorkbookTemplate | null>(null);
   const [owner, setOwner] = useState('');
   const [templates, setTemplates] = useState<WorkbookTemplate[] | null>(null);
   const [error, setError] = useState('');
+  const draftVersion = useRef(0);
+  const [draftCursor, setDraftCursor] = useState<DesignerCursor | null>(null);
   const apply = useCallback(
-    (result: { draft: WorkbookTemplate | null; userId: string; templates: WorkbookTemplate[] }) => {
+    (result: { draft: WorkbookTemplate | null; draftVersion: number; draftCursor: DesignerCursor | null; userId: string; templates: WorkbookTemplate[] }) => {
       setServerDraft(result.draft);
+      draftVersion.current = result.draftVersion;
+      setDraftCursor(result.draftCursor);
       setOwner(result.userId);
       setTemplates(result.templates);
     },
@@ -48,25 +58,41 @@ export function Library() {
       <Designer
         templates={templates}
         initialDraft={serverDraft}
+        initialCursor={draftCursor}
         draftOwnerId={owner}
-        onSaveDraft={async (draft) => {
-          await command('/api/workbooks/templates', { draft });
+        onSaveDraft={async (draft, cursor) => {
+          const result = await command('/api/workbooks/templates', { draft, cursor, draftVersion: draftVersion.current });
+          draftVersion.current = result.draftVersion;
           setServerDraft(draft);
         }}
+        onReloadDraft={async () => {
+          const result = await command('/api/workbooks/templates');
+          apply(result);
+          return { draft: result.draft, cursor: result.draftCursor };
+        }}
         onDiscardDraft={async () => {
-          await command('/api/workbooks/templates', { discardDraft: true });
+          const result = await command('/api/workbooks/templates', { discardDraft: true, draftVersion: draftVersion.current });
+          draftVersion.current = result.draftVersion;
           setServerDraft(null);
         }}
         onPublish={async (template) => {
-          await command('/api/workbooks/templates', { template });
-          apply(await command('/api/workbooks/templates'));
+          const result = await command('/api/workbooks/templates', { template, draftVersion: draftVersion.current });
+          draftVersion.current = result.draftVersion;
+          setServerDraft((current) => current?.id === template.id ? null : current);
+          setTemplates((current) => [...(current ?? []).filter((item) => item.id !== template.id), template]);
+          try { apply(await command('/api/workbooks/templates')); }
+          catch { setError('The version was published, but the library could not refresh. Reload the library; do not publish it again.'); }
         }}
         onRetire={async (id) => {
-          await command('/api/workbooks/templates', {
+          const result = await command('/api/workbooks/templates', {
             retire: id,
             version: templates.find((t) => t.id === id)?.version,
+            draftVersion: draftVersion.current,
           });
-          apply(await command('/api/workbooks/templates'));
+          draftVersion.current = result.draftVersion;
+          setTemplates((current) => current?.filter((item) => item.id !== id) ?? null);
+          try { apply(await command('/api/workbooks/templates')); }
+          catch { setError('The workbook was retired, but the library could not refresh. Reload the library.'); }
         }}
       />
     </>

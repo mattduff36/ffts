@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, FileBarChart2, Workflow, Bell } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
@@ -14,6 +14,7 @@ import { isJobResult, jobResults, incompleteJob } from '@/lib/workbooks/job-resu
 import type { WorkbookRun, SiteChoice, VisitChoice, PilotEvent } from '@/lib/workbooks/model';
 import type { WorkbookTemplate } from '@/lib/workbooks/template';
 import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
+import { requestWorkbookNavigation } from './useWorkbookLeaveGuard';
 const Outputs = dynamic(() => import('./Outputs'), {
   loading: () => <p role="status">Opening reports…</p>,
 });
@@ -49,10 +50,16 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
     [returnId, setReturnId] = useState(''),
     [createId, setCreateId] = useState(''),
     [openedAssessment, setOpenedAssessment] = useState('');
+  const refreshSequence = useRef(0);
   const refresh = useCallback(async () => {
+    const sequence = ++refreshSequence.current;
     const d = await command('/api/workbooks');
+    if (sequence !== refreshSequence.current) return;
     setData(d);
-    if (manager) setTemplates((await command('/api/workbooks/templates')).templates);
+    if (manager) {
+      const loaded = await command('/api/workbooks/templates');
+      if (sequence === refreshSequence.current) setTemplates(loaded.templates);
+    }
   }, [manager]);
   useEffect(() => {
     refresh().catch((e) => setError(e.message));
@@ -80,8 +87,17 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
           .includes(filter.toLowerCase())
     ) || [];
   async function mutate(body: Record<string, unknown>) {
-    await command('/api/workbooks', { id: run?.id, revision: run?.revision, ...body });
-    await refresh();
+    ++refreshSequence.current;
+    const result: { run?: WorkbookRun } = await command('/api/workbooks', { id: run?.id, revision: run?.revision, ...body });
+    const committed = result.run;
+    if (committed) setData((current) => current ? {
+      ...current, runs: current.runs.map((item) => item.id === committed.id ? { ...item, ...committed } : item),
+    } : current);
+    try { await refresh(); }
+    catch (failure) {
+      setError('The change was saved, but the list could not refresh. Do not submit it again. ' +
+        (failure instanceof Error ? failure.message : 'Retry loading the list.'));
+    }
   }
   async function act(work: () => Promise<void>) {
     setError('');
@@ -122,8 +138,10 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
               else if (n.id === 'actions') trackSiteUsageAction('workbook_nav_actions');
               else if (n.id === 'reports') trackSiteUsageAction('workbook_nav_reports');
               else if (n.id === 'designer') trackSiteUsageAction('workbook_nav_designer');
-              setTab(n.id);
-              setError('');
+              requestWorkbookNavigation(() => {
+                setTab(n.id);
+                setError('');
+              });
             }}
           >
             <n.icon size={16} />
@@ -224,8 +242,10 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
             variant="outline"
             onClick={() => {
               trackSiteUsageAction('workbook_back');
-              setSelected('');
-              setOpenedAssessment('');
+              requestWorkbookNavigation(() => {
+                setSelected('');
+                setOpenedAssessment('');
+              });
             }}
           >
             Back to field work
@@ -323,9 +343,10 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
               )}
               focusOnOpen={run.stage === 'assessment'}
               canSetJobResult={run.assignedTo === userId}
-              onSave={(patch) => mutate({ action: 'save', patch })}
-              onAdvance={(patch) => mutate({ action: 'advance', patch })}
-              onStop={(patch) => mutate({ action: 'stop', patch })}
+              onReload={refresh}
+              onSave={(patch, privateDraftVersion) => mutate({ action: 'save', patch, privateDraftVersion })}
+              onAdvance={(patch, privateDraftVersion) => mutate({ action: 'advance', patch, privateDraftVersion })}
+              onStop={(patch, privateDraftVersion) => mutate({ action: 'stop', patch, privateDraftVersion })}
             />
           )}
           {manager && run.stage !== 'survey' && run.quoteId && run.visitId &&
@@ -478,7 +499,7 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                     id: createId,
                     title,
                     quoteId: contextQuote || undefined,
-                    siteId: site || data.sites[0]?.id,
+                    siteId: site,
                     templateId: template || templates[0]?.id,
                   });
                   await refresh();
@@ -504,10 +525,10 @@ export function Workspace({ manager, userId }: { manager: boolean; userId: strin
                   aria-label="Customer site"
                   className={box}
                   required
-                  value={site || data.sites[0]?.id || ''}
+                  value={site}
                   onChange={(e) => setSite(e.target.value)}
                 >
-                  {!data.sites.length && <option value="">Choose a site in Customers first</option>}
+                  <option value="">{data.sites.length ? 'Choose a customer site' : 'Choose a site in Customers first'}</option>
                   {data.sites.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.customer} · {s.site_name}

@@ -3,6 +3,7 @@
 import { useId, useRef } from 'react';
 import { CheckCircle2, Circle, CircleDot, XCircle } from 'lucide-react';
 import { textValue } from '@/lib/workbooks/validation';
+import { FieldFeedback } from './ValidationFeedback';
 
 type Option = string | { value: string; label: string };
 export type AnswerOutcomes = { pass?: string; fail?: string };
@@ -13,10 +14,14 @@ interface Props {
   onChange: (value: string) => void;
   disabled?: boolean;
   outcomes?: AnswerOutcomes;
+  fieldId?: string;
 }
 
 /** Native radios retain arrow-key navigation and never submit or choose an answer on mount. */
-export function AnswerChoices({ label, value, options, onChange, disabled, outcomes }: Props) {
+export function AnswerChoices(props: Props) {
+  return <FieldFeedback fieldId={props.fieldId}><Choices {...props} /></FieldFeedback>;
+}
+function Choices({ label, value, options, onChange, disabled, outcomes }: Props) {
   const id = useId();
   const first = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
   const selected = textValue(value);

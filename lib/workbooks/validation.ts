@@ -1,10 +1,17 @@
-import { prepareSafety, openSafety } from './safety';
+import { prepareSafety, openSafety, safetyRowId } from './safety';
 import { dailyGroups } from '@/lib/workbooks/daily';
 import type { WorkbookRun } from './model';
 import { incompleteJob, isJobResult, readyToInvoice } from './job-results';
 import { isVisible, activeAnswers, type Field } from './template';
 
 export type AnswerRow = Record<string, unknown>;
+export interface ValidationIssue {
+  message: string;
+  sectionId: string;
+  fieldId?: string;
+  rowId?: string;
+}
+type ReportIssue = (message: string, ...fieldIds: string[]) => void;
 export type GalleryPhoto = { id: string; name: string; caption: string; src: string };
 export const outcomes = ['Completed', 'Partially completed', 'Further work required'];
 export const customerStatuses = [
@@ -143,7 +150,8 @@ function surveyAnswers(
   run: WorkbookRun,
   input: WorkbookRun['answers'],
   advance: boolean,
-  errors: string[]
+  errors: string[],
+  issues: ValidationIssue[]
 ) {
   const output: WorkbookRun['answers'] = {};
   const inherited: AnswerRow = {};
@@ -151,6 +159,7 @@ function surveyAnswers(
     const rows = input[section.id] ?? [];
     if (!Array.isArray(rows) || rows.length > (section.repeatable ? 150 : 1)) {
       errors.push(section.title + ' has an invalid number of entries.');
+      issues.push({ message: section.title + ' has an invalid number of entries.', sectionId: section.id });
       continue;
     }
     if (
@@ -159,24 +168,32 @@ function surveyAnswers(
       section.fields.some((f) => f.required && isVisible(f, inherited))
     ) {
       errors.push('Complete ' + section.title + '.');
+      issues.push({ message: 'Complete ' + section.title + '.', sectionId: section.id });
     }
     const ids = new Set<string>();
     output[section.id] = rows.map((row, index) => {
       if (!row || typeof row !== 'object' || Array.isArray(row)) {
         errors.push('Invalid entry in ' + section.title + '.');
+        issues.push({ message: 'Invalid entry in ' + section.title + '.', sectionId: section.id });
         return {};
       }
       const value = visibleAnswers(section.fields, row, inherited);
+      const report = (message: string, fieldId?: string) => {
+        errors.push(message);
+        issues.push({ message, sectionId: section.id, fieldId, rowId: textValue(row._rowId) || String(index) });
+      };
       if (section.repeatable) {
         const id = textValue(value._rowId);
-        if (!safeId(id) || ids.has(id))
+        if (!safeId(id) || ids.has(id)) {
           errors.push(section.title + ' contains an invalid or duplicate item key.');
+          issues.push({ message: section.title + ' contains an invalid or duplicate item key.', sectionId: section.id });
+        }
         ids.add(id);
       }
       for (const f of section.fields) {
         if (!isVisible(f, { ...inherited, ...value })) continue;
         const answer = value[f.id];
-        if (advance && missingHospitalDetails(f.id, answer)) errors.push('Enter A&E details for Other.');
+        if (advance && missingHospitalDetails(f.id, answer)) report('Enter A&E details for Other.', f.id);
         const label =
           section.title + (section.repeatable ? ' ' + (index + 1) : '') + ' · ' + f.label;
         if (
@@ -185,9 +202,9 @@ function surveyAnswers(
           answer === '' ||
           (f.type === 'statement' && answer === false)
         ) {
-          if (advance && f.required) errors.push(label + ' is required.');
-        } else if (!validField(f, answer)) errors.push(label + ' contains an invalid value.');
-        else if (advance && f.required && !present(answer)) errors.push(label + ' is required.');
+          if (advance && f.required) report(label + ' is required.', f.id);
+        } else if (!validField(f, answer)) report(label + ' contains an invalid value.', f.id);
+        else if (advance && f.required && !present(answer)) report(label + ' is required.', f.id);
       }
       if (!section.repeatable) Object.assign(inherited, value);
       return value;
@@ -196,7 +213,7 @@ function surveyAnswers(
   return output;
 }
 
-function checkRow(input: unknown, fields: string[], errors: string[]): AnswerRow {
+function checkRow(input: unknown, fields: string[], errors: string[], report: ReportIssue = (message) => { errors.push(message); }): AnswerRow {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
   const row = input as AnswerRow;
   const result: AnswerRow = {};
@@ -204,7 +221,7 @@ function checkRow(input: unknown, fields: string[], errors: string[]): AnswerRow
     if (row[key] === undefined || row[key] === '') continue;
     if (key === 'acknowledged') {
       if (typeof row[key] === 'boolean') result[key] = row[key];
-      else errors.push('Invalid acknowledgement.');
+      else report('Invalid acknowledgement.', key);
     } else if (key === 'actualMinutes') {
       if (
         typeof row[key] === 'number' &&
@@ -213,15 +230,15 @@ function checkRow(input: unknown, fields: string[], errors: string[]): AnswerRow
         (row[key] as number) <= 1440
       )
         result[key] = row[key];
-      else errors.push('Actual time must be between 0 and 1,440 minutes.');
+      else report('Actual time must be between 0 and 1,440 minutes.', key);
     } else if (key === 'afterPhotos') {
       if (validPhotos(row[key])) result[key] = row[key];
-      else errors.push('After-work photos contain an unsupported image.');
+      else report('After-work photos contain an unsupported image.', key);
     } else if (key === 'signature') {
       if (imageUri(row[key], 'png')) result[key] = row[key];
-      else errors.push('Invalid signature.');
+      else report('Invalid signature.', key);
     } else if (safeText(row[key])) result[key] = row[key];
-    else errors.push('Enter a shorter value for ' + key + '.');
+    else report('Enter a shorter value for ' + key + '.', key);
   }
   return result;
 }
@@ -232,18 +249,25 @@ export function prepareWorkbookPatch(
   advance: boolean,
   stopping = false,
   actor?: string
-): { patch: Partial<WorkbookRun>; errors: string[] } {
+): { patch: Partial<WorkbookRun>; errors: string[]; issues: ValidationIssue[] } {
   const errors: string[] = [];
+  const issues: ValidationIssue[] = [];
+  const sectionId = run.stage === 'assessment' ? '_assessment' : run.stage === 'survey' ? '' : '_jobSheet';
+  const report: ReportIssue = (message, ...fieldIds) => {
+    if (!errors.includes(message)) errors.push(message);
+    for (const fieldId of fieldIds.length ? fieldIds : [undefined])
+      issues.push({ message, sectionId, fieldId });
+  };
   if (stopping && run.stage !== 'assessment')
-    return { patch: {}, errors: ['Record stopped work from the visit assessment.'] };
+    return { patch: {}, errors: ['Record stopped work from the visit assessment.'], issues };
   if (stopping) advance = false;
   const input = patch.answers ?? run.answers;
   if (!input || typeof input !== 'object' || Array.isArray(input))
-    return { patch: {}, errors: ['Invalid workbook answers.'] };
+    return { patch: {}, errors: ['Invalid workbook answers.'], issues };
   const answers = { ...run.answers };
   const result: Partial<WorkbookRun> = { answers };
   if (run.stage === 'survey') {
-    Object.assign(answers, surveyAnswers(run, input, advance, errors));
+    Object.assign(answers, surveyAnswers(run, input, advance, errors, issues));
   } else if (run.stage === 'assessment') {
     const row = checkRow(
       input._assessment?.[0],
@@ -258,7 +282,7 @@ export function prepareWorkbookPatch(
         'acknowledged',
         'signature',
       ],
-      errors
+      errors, report
     );
     const wildlifeRequired = run.answers['site-assessment']?.[0]?.['day-wildlife'] === 'Yes';
     if (!wildlifeRequired) {
@@ -270,35 +294,39 @@ export function prepareWorkbookPatch(
         textValue(row.wildlifeResult)
       )
     )
-      errors.push('Choose a wildlife assessment result.');
+      report('Choose a wildlife assessment result.', 'wildlifeResult');
     if (
       advance &&
       wildlifeRequired &&
       (!present(row.wildlifeResult) || !present(row.wildlifeNotes))
     )
-      errors.push('Complete the wildlife assessment result and observations for this visit.');
+      report('Complete the wildlife assessment result and observations for this visit.',
+        ...(!present(row.wildlifeResult) ? ['wildlifeResult'] : []),
+        ...(!present(row.wildlifeNotes) ? ['wildlifeNotes'] : []));
     if (row.changed && !['Yes', 'No'].includes(textValue(row.changed)))
-      errors.push('Choose Yes or No for changed conditions.');
+      report('Choose Yes or No for changed conditions.', 'changed');
     if (row.changed !== 'Yes') {
       delete row.risks;
       delete row.controls;
     }
     if (advance) {
-      if (!present(row.conditions)) errors.push('Describe the current site conditions.');
-      if (!row.changed) errors.push('Confirm whether site conditions have changed.');
+      if (!present(row.conditions)) report('Describe the current site conditions.', 'conditions');
+      if (!row.changed) report('Confirm whether site conditions have changed.', 'changed');
       if (row.changed === 'Yes' && (!present(row.risks) || !present(row.controls)))
-        errors.push('Record the changed risks and controls.');
+        report('Record the changed risks and controls.',
+          ...(!present(row.risks) ? ['risks'] : []), ...(!present(row.controls) ? ['controls'] : []));
       if (!present(row.lead) || row.acknowledged !== true)
-        errors.push('Record the visit lead and acknowledge the assessment.');
-      if (!row.signature) errors.push('Capture the visit lead signature.');
+        report('Record the visit lead and acknowledge the assessment.',
+          ...(!present(row.lead) ? ['lead'] : []), ...(row.acknowledged !== true ? ['acknowledged'] : []));
+      if (!row.signature) report('Capture the visit lead signature.', 'signature');
     }
     const daily = input._assessment?.[0] ?? {};
     for (const { fields } of dailyGroups(daily)) {
       for (const field of fields) {
         const value = daily[field.id];
-        if (advance && missingHospitalDetails(field.id, value)) errors.push('Enter A&E details for Other.');
+        if (advance && missingHospitalDetails(field.id, value)) report('Enter A&E details for Other.', field.id);
         if (value === undefined || value === '') {
-          if (advance) errors.push('Complete: ' + field.label);
+          if (advance) report('Complete: ' + field.label, field.id);
           continue;
         }
         if (
@@ -306,16 +334,16 @@ export function prepareWorkbookPatch(
           (typeof value === 'number' && (value < 0 || (field.id === 'weight' && value === 0))) ||
           (field.id === 'operators' && (!Number.isInteger(value) || Number(value) > 50))
         ) {
-          errors.push(
+          report(
             field.id === 'operators'
               ? 'Enter a whole number of operators from 0 to 50.'
-              : 'Invalid entry: ' + field.label
+              : 'Invalid entry: ' + field.label, field.id
           );
           continue;
         }
         row[field.id] = value;
-        if (advance && !present(value)) errors.push('Complete: ' + field.label);
-        if (advance && value === field.stop) errors.push('Unresolved check: ' + field.label);
+        if (advance && !present(value)) report('Complete: ' + field.label, field.id);
+        if (advance && value === field.stop) report('Unresolved check: ' + field.label, field.id);
       }
     }
     if (advance && run.visitCrew) {
@@ -323,11 +351,15 @@ export function prepareWorkbookPatch(
         errors.push('Assign the visit lead to this booked visit before submitting the assessment.');
       const others = run.visitCrew.filter((person) => person.id !== run.assignedTo).length;
       if (typeof row.operators === 'number' && row.operators < others)
-        errors.push('Record every other assigned operative and their declaration and signature.');
+        report('Record every other assigned operative and their declaration and signature.', 'operators');
     }
     answers._assessment = [row];
     const stopInput = input._stop?.[0] ?? {};
-    const stop = checkRow(stopInput, ['reason', 'officeDiscussion', 'lead', 'signature', 'acknowledged'], errors);
+    const stopReport: ReportIssue = (message, ...fieldIds) => {
+      errors.push(message);
+      fieldIds.forEach((fieldId) => issues.push({ message, sectionId: '_stop', fieldId }));
+    };
+    const stop = checkRow(stopInput, ['reason', 'officeDiscussion', 'lead', 'signature', 'acknowledged'], errors, stopReport);
     stop.requested = stopInput.requested === true;
     if (advance && stop.requested) errors.push('Use Record unable to proceed for stopped work, or clear it before normal assessment submission.');
     answers._stop = [stop];
@@ -338,9 +370,11 @@ export function prepareWorkbookPatch(
       result.outcome = patch.outcome ?? run.outcome;
     }
     if (stopping) {
-      if (patch.outcome !== incompleteJob) errors.push('Choose Job incomplete for stopped work.');
+      if (patch.outcome !== incompleteJob) stopReport('Choose Job incomplete for stopped work.', 'outcome');
       if (!present(stop.reason) || !present(stop.lead) || !stop.signature || stop.acknowledged !== true)
-        errors.push('Record why work stopped, the visit lead, acknowledgement and signature.');
+        stopReport('Record why work stopped, the visit lead, acknowledgement and signature.',
+          ...(['reason', 'lead', 'signature', 'acknowledged'].filter((id) =>
+            id === 'acknowledged' ? stop[id] !== true : !present(stop[id]))));
       result.outcome = incompleteJob;
     }
   } else if (run.stage === 'job-sheet') {
@@ -356,7 +390,7 @@ export function prepareWorkbookPatch(
         'customerName',
         'signature',
       ],
-      errors
+      errors, report
     );
     const outcome = patch.outcome ?? run.outcome;
     if (
@@ -364,39 +398,47 @@ export function prepareWorkbookPatch(
       !isJobResult(outcome) &&
       !(outcome === run.outcome && outcomes.includes(outcome))
     )
-      errors.push('Choose a listed job result.');
+      report('Choose a listed job result.', 'outcome');
     const incomplete = outcome === incompleteJob;
     const ready = outcome === readyToInvoice || outcome === 'Completed';
     result.outcome = outcome;
     if (row.customerStatus && !customerStatuses.includes(textValue(row.customerStatus)))
-      errors.push('Choose a listed sign-off status.');
+      report('Choose a listed sign-off status.', 'customerStatus');
     if (row.customerStatus !== 'Signed on site') {
       delete row.signature;
       delete row.customerName;
     }
     if (advance) {
-      if (!outcome || !present(row.crewLead)) errors.push('Enter the job result and crew lead.');
+      if (!outcome || !present(row.crewLead)) report('Enter the job result and crew lead.',
+        ...(!outcome ? ['outcome'] : []), ...(!present(row.crewLead) ? ['crewLead'] : []));
       if (!incomplete && (row.actualMinutes === undefined || !row.customerStatus))
-        errors.push('Enter the actual time and customer sign-off status.');
+        report('Enter the actual time and customer sign-off status.',
+          ...(row.actualMinutes === undefined ? ['actualMinutes'] : []), ...(!row.customerStatus ? ['customerStatus'] : []));
       if (row.customerStatus === 'Signed on site' && (!row.signature || !present(row.customerName)))
-        errors.push('Enter the customer name and capture their signature.');
+        report('Enter the customer name and capture their signature.',
+          ...(!present(row.customerName) ? ['customerName'] : []), ...(!row.signature ? ['signature'] : []));
       if (outcome && !ready && !present(row.notes))
-        errors.push('Record the reason or describe what work is outstanding.');
+        report('Record the reason or describe what work is outstanding.', 'notes');
     }
     answers._jobSheet = [row];
     const existing = input._completion ?? [];
-    if (!Array.isArray(existing)) return { patch: {}, errors: ['Invalid completion items.'] };
+    if (!Array.isArray(existing)) return { patch: {}, errors: ['Invalid completion items.'], issues };
     answers._completion = completionItems(run).map((item) => {
       const match = existing.find(
         (r) => r?.sourceSection === item.sourceSection && r?.sourceRowId === item.sourceRowId
       );
-      const checked = checkRow(match, ['result', 'notes', 'afterPhotos'], errors);
+      const itemReport: ReportIssue = (message, ...fieldIds) => {
+        errors.push(message);
+        for (const fieldId of fieldIds)
+          issues.push({ message, sectionId: '_completion', rowId: item.sourceRowId, fieldId });
+      };
+      const checked = checkRow(match, ['result', 'notes', 'afterPhotos'], errors, itemReport);
       if (checked.result && !outcomes.includes(textValue(checked.result)))
-        errors.push('Choose a listed item result.');
+        itemReport('Choose a listed item result.', 'result');
       if (advance && !incomplete && !checked.result)
-        errors.push('Choose a result for ' + item.description + '.');
+        itemReport('Choose a result for ' + item.description + '.', 'result');
       if (advance && ready && checked.result && checked.result !== 'Completed')
-        errors.push('The job has unfinished items. Choose a partial or return outcome.');
+        itemReport('The job has unfinished items. Choose a partial or return outcome.', 'result');
       return { ...item, ...checked };
     });
   } else if (run.stage === 'complete' || run.stage === 'stopped') {
@@ -409,11 +451,33 @@ export function prepareWorkbookPatch(
     answers._safetyFollowup = safety.notes.map((note) => ({ ...note }));
     answers._safetyFailed = safety.pending;
     errors.push(...safety.errors);
+    for (const issue of safety.issues) {
+      const check = safety.checks.find((entry) => entry.visitId === run.visitId && entry.date === run.visitDate &&
+        entry.fieldId === issue.fieldId && entry.failure === issue.failure);
+      issues.push({ message: issue.message, sectionId: '_safetyFollowup',
+        rowId: check ? safetyRowId(check) : undefined, fieldId: issue.control });
+    }
     const outstanding = openSafety({ ...run, safetyChecks: safety.checks });
-    if (advance && outstanding.length)
-      errors.push(...outstanding.map((check) =>
-        'Resolve and pass reassessment before sign-off: ' + check.risk));
+    if (advance)
+      for (const check of outstanding) {
+        const message = 'Resolve and pass reassessment before sign-off: ' + check.risk;
+        errors.push(message);
+        const saved = run.safetyChecks?.some((entry) => safetyRowId(entry) === safetyRowId(check));
+        if (!saved) {
+          issues.push({ message, sectionId: '_assessment', fieldId: check.fieldId });
+          continue;
+        }
+        const note = safety.notes.find((entry) => entry.fieldId === check.fieldId && entry.failure === check.failure);
+        const missing = (['controls', 'officeDiscussion', 'outcome', 'decision', 'reassessment'] as const).filter((key) =>
+          key === 'decision' ? note?.decision !== 'proceed' :
+            key === 'reassessment' ? note?.reassessment !== 'Yes' :
+              !present(note?.[key]));
+        for (const fieldId of missing.length ? missing : ['reassessment'])
+          issues.push({ message, sectionId: '_safetyFollowup', rowId: safetyRowId(check), fieldId });
+      }
 
   }
-  return { patch: result, errors };
+  for (const message of errors)
+    if (!issues.some((issue) => issue.message === message)) issues.push({ message, sectionId });
+  return { patch: result, errors, issues };
 }

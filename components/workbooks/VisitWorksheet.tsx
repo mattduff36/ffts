@@ -25,6 +25,8 @@ import {
 import { FieldInput, PhotoGallery } from './FieldInputs';
 import { AnswerChoices as Choice } from './AnswerChoices';
 import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
+import { FieldFeedback, ValidationScope, WorkbookValidation } from './ValidationFeedback';
+import { useContext } from 'react';
 
 interface Props {
   run: WorkbookRun;
@@ -104,6 +106,7 @@ export function SurveyEvidence({ run }: { run: WorkbookRun }) {
 }
 
 export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospitalOptions = [] }: Props) {
+  const { issues } = useContext(WorkbookValidation);
   const assessment = run.stage === 'assessment' || run.stage === 'stopped';
   const stop = run.answers._stop?.[0] ?? {};
   const stopping = stop.requested === true || run.stage === 'stopped';
@@ -202,38 +205,41 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
       </div>
       <SurveyEvidence run={run} />
       {assessment && (
-        <fieldset aria-label="Stopped work record" disabled={disabled} className="min-w-0 space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <ValidationScope sectionId="_stop"><fieldset aria-label="Stopped work record" disabled={disabled} className="min-w-0 space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4">
           <label className="flex min-h-11 items-center gap-3 text-sm">
             <input type="checkbox" checked={stopping} onChange={(e) => updateStop('requested', e.target.checked)} />
             Record work stopped / unable to proceed
           </label>
           {stopping && <>
             <p className="text-sm text-amber-200">This records an incomplete visit. It does not sign off safe work or mark the job ready to invoice.</p>
-            <Choice label="Stopped work job result (required)" value={run.outcome} options={[incompleteJob]}
+            <Choice fieldId="outcome" label="Stopped work job result (required)" value={run.outcome} options={[incompleteJob]}
               disabled={!canSetJobResult} onChange={(outcome) => onChange({ answers: { ...run.answers, _stop: [{ ...stop, signature: '', acknowledged: false }] }, outcome })} />
             {([['reason', 'Reason work stopped', 'textarea'], ['lead', 'Stopped work visit lead', 'text']] as const).map(([id, label, type]) => (
               <FieldInput key={id} field={{ id, label, type, required: true }} value={stop[id]} onChange={(v) => updateStop(id, v)} />
             ))}
-            <FieldInput field={{ id: 'stop-office', label: 'Office discussion (optional)', type: 'textarea' }}
+            <FieldInput field={{ id: 'officeDiscussion', label: 'Office discussion (optional)', type: 'textarea' }}
               value={stop.officeDiscussion} onChange={(v) => updateStop('officeDiscussion', v)} />
-            <label className="flex min-h-11 items-start gap-3 text-sm">
+            <FieldFeedback fieldId="acknowledged"><label className="flex min-h-11 items-start gap-3 text-sm">
               <input type="checkbox" className="mt-1" checked={stop.acknowledged === true}
                 onChange={(e) => updateStop('acknowledged', e.target.checked)} />
               I confirm this records the work stopping and the reasons above.
-            </label>
-            <FieldInput field={{ id: 'stop-signature', label: 'Stopped work signature', type: 'signature', required: true }}
+            </label></FieldFeedback>
+            <FieldInput field={{ id: 'signature', label: 'Stopped work signature', type: 'signature', required: true }}
               value={stop.signature} onChange={(v) => updateStop('signature', v)} />
           </>}
-        </fieldset>
+        </fieldset></ValidationScope>
       )}
       <SafetyFollowup run={run} disabled={disabled} canReassess={canSetJobResult} stopping={stopping}
         onChange={(notes) => onChange({ answers: { ...run.answers, _safetyFollowup: notes,
           _assessment: [clearSignatures(row)], _stop: [{ ...stop, signature: '', acknowledged: false }] }, outcome: run.outcome })} />
       <fieldset disabled={disabled} className="min-w-0 space-y-4">
-        {assessment ? (stopping ? null : (
+        {assessment ? (
+          <details open={!stopping} className="min-w-0">
+          <summary className="cursor-pointer py-3 text-sm font-medium">{stopping ? 'Review assessment entries (not a sign-off)' : 'Assessment entries'}</summary>
           <div className="space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4 sm:p-5">
             {single('conditions', 'Current site conditions', 'textarea', true)}
             <Choice
+              fieldId="changed"
               label="Have risks or conditions changed since the survey? (required)"
               value={row.changed}
               options={['Yes', 'No']}
@@ -249,6 +255,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
               <div className="space-y-3 rounded-md border border-slate-700 p-3">
                 <h3 className="text-sm font-semibold">Wildlife assessment requested at survey</h3>
                 <Choice
+                  fieldId="wildlifeResult"
                   label="Wildlife assessment result (required)"
                   value={row.wildlifeResult}
                   options={['No new concerns observed', 'Controls required', 'Refer for review']}
@@ -266,7 +273,8 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
             )}
             {dailyGroups(row).map(({ title, fields }) => (
               <fieldset key={title} className="min-w-0 space-y-4 border-t border-slate-700 pt-4">
-                <legend className="pr-3 font-semibold">{title}</legend>
+                <legend className="pr-3 font-semibold">{title}{issues.some((issue) => issue.sectionId === '_assessment' && fields.some((field) => field.id === issue.fieldId)) ?
+                  ` (${issues.filter((issue) => issue.sectionId === '_assessment' && fields.some((field) => field.id === issue.fieldId)).length} errors)` : ''}</legend>
                 {fields.map((field) => (
                   <FieldInput
                     key={field.id}
@@ -279,13 +287,13 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
                 ))}
                 {fields.some((f) => f.stop && row[f.id] === f.stop) && (
                   <p role="alert" className="text-sm text-amber-300">
-                    This check prevents submission. You can save the assessment as a draft.
+                    This check prevents submission. Use Save to workbook to record it for safety follow-up; private autosave does not submit it.
                   </p>
                 )}
               </fieldset>
             ))}
             {single('lead', 'Visit lead', 'text', true)}
-            <label className="flex min-h-11 items-start gap-3 rounded-md border border-slate-700 p-3 text-sm">
+            <FieldFeedback fieldId="acknowledged"><label className="flex min-h-11 items-start gap-3 rounded-md border border-slate-700 p-3 text-sm">
               <input
                 type="checkbox"
                 className="mt-0.5 size-4 shrink-0"
@@ -293,10 +301,11 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
                 onChange={(e) => setRow('acknowledged', e.target.checked)}
               />
               {leadDeclaration}
-            </label>
+            </label></FieldFeedback>
             {single('signature', 'Visit lead signature', 'signature', true)}
           </div>
-        )) : (
+          </details>
+        ) : (
           <>
             {items.length > 0 && (
               <section className="space-y-3" aria-label="Work item results">
@@ -308,7 +317,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
                         r.sourceRowId === item.sourceRowId && r.sourceSection === item.sourceSection
                     ) ?? {};
                   return (
-                    <div
+                    <ValidationScope key={item.sourceRowId} sectionId="_completion" rowId={item.sourceRowId}><div
                       key={item.sourceRowId}
                       className="min-w-0 space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4"
                     >
@@ -316,6 +325,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
                         {index + 1}. {item.description}
                       </h4>
                       <Choice
+                        fieldId="result"
                         label={
                           'Result for item ' +
                           (index + 1) +
@@ -327,26 +337,27 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
                       />
                       <FieldInput
                         field={{
-                          id: 'item-note',
+                          id: 'notes',
                           label: 'Work completed or outstanding',
                           type: 'textarea',
                         }}
                         value={result.notes}
                         onChange={(v) => updateItem(item, { notes: v })}
                       />
-                      <PhotoGallery
+                      <FieldFeedback fieldId="afterPhotos"><PhotoGallery
                         label={'After-work photos for item ' + (index + 1)}
                         value={result.afterPhotos}
                         onChange={(v) => updateItem(item, { afterPhotos: v })}
                         disabled={disabled}
-                      />
-                    </div>
+                      /></FieldFeedback>
+                    </div></ValidationScope>
                   );
                 })}
               </section>
             )}
             <div className="space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4 sm:p-5">
               <Choice
+                fieldId="outcome"
                 label="Job result (required)"
                 value={run.outcome}
                 options={
@@ -376,12 +387,12 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
                   run.outcome && run.outcome !== readyToInvoice && run.outcome !== 'Completed'
                 )
               )}
-              <PhotoGallery
+              <FieldFeedback fieldId="afterPhotos"><PhotoGallery
                 label="After-work photos"
                 value={row.afterPhotos}
                 onChange={(v) => setRow('afterPhotos', v)}
                 disabled={disabled}
-              />
+              /></FieldFeedback>
               {single('crewLead', 'Crew lead', 'text', true)}
             </div>
             <div className="space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4 sm:p-5">
@@ -390,6 +401,7 @@ export function VisitWorksheet({ run, disabled, canSetJobResult, onChange, hospi
                 Customer sign-off
               </h3>
               <Choice
+                fieldId="customerStatus"
                 label={
                   run.outcome === incompleteJob ? 'Sign-off status' : 'Sign-off status (required)'
                 }

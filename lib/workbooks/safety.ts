@@ -28,6 +28,14 @@ export interface SafetyCheck {
   status: 'open' | 'resolved';
   history: SafetyEntry[];
 }
+interface SafetyIssue {
+  message: string;
+  fieldId?: string;
+  failure?: number;
+  control?: keyof SafetyNote;
+}
+export const safetyRowId = (check: Pick<SafetyCheck, 'visitId' | 'date' | 'fieldId' | 'failure'>) =>
+  [check.visitId, check.date, check.fieldId, check.failure].join('.');
 const fields = dailyGroups({ rigging: 'Yes' }).flatMap((g) => g.fields).filter((f) => f.stop);
 export const safetyField = (id: string) => fields.find((f) => f.id === id);
 export function failedSafetyFields(row: AnswerRow) {
@@ -49,6 +57,12 @@ export function prepareSafety(
   run: WorkbookRun, input: WorkbookRun['answers'], assessment: AnswerRow, actor?: string, stop?: AnswerRow
 ) {
   const errors: string[] = [];
+  const issues: SafetyIssue[] = [];
+  const report = (message: string, note?: Pick<SafetyNote, 'fieldId' | 'failure'>, ...controls: (keyof SafetyNote)[]) => {
+    errors.push(message);
+    for (const control of controls.length ? controls : [undefined])
+      issues.push({ message, fieldId: note?.fieldId, failure: note?.failure, control });
+  };
   const checks: SafetyCheck[] = structuredClone(run.safetyChecks ?? []);
   const notes: SafetyNote[] = [];
   const pending: { fieldId: string; afterFailure: number }[] = [];
@@ -56,7 +70,7 @@ export function prepareSafety(
   const rawNotes = input._safetyFollowup ?? run.answers._safetyFollowup ?? [];
   if (!Array.isArray(rawPending) || rawPending.length > fields.length ||
       !Array.isArray(rawNotes) || rawNotes.length > fields.length) {
-    return { checks, notes, pending, errors: ['Invalid safety follow-up entries.'] };
+    return { checks, notes, pending, errors: ['Invalid safety follow-up entries.'], issues };
   }
   for (const item of rawPending) {
     if (!item || !safetyField(String(item.fieldId)) || !Number.isInteger(item.afterFailure) ||
@@ -72,12 +86,12 @@ export function prepareSafety(
     const note = emptySafetyNote({ fieldId: String(raw.fieldId), failure: Number(raw.failure) });
     for (const key of ['controls', 'officeDiscussion', 'outcome'] as const) {
       if (typeof raw[key] !== 'string' || (raw[key] as string).length > 8000)
-        errors.push('Enter a shorter safety ' + key + '.');
+        report('Enter a shorter safety ' + key + '.', note, key);
       else note[key] = (raw[key] as string).trim();
     }
     if (!['', 'open', 'proceed', 'stop'].includes(String(raw.decision)) ||
         !['', 'Yes', 'No'].includes(String(raw.reassessment)))
-      errors.push('Choose a listed safety follow-up outcome and reassessment.');
+      report('Choose a listed safety follow-up outcome and reassessment.', note, 'decision', 'reassessment');
     else {
       note.decision = raw.decision as SafetyNote['decision'];
       note.reassessment = raw.reassessment as SafetyNote['reassessment'];
@@ -114,7 +128,7 @@ export function prepareSafety(
     const note = notes.find((n) => n.fieldId === check.fieldId && n.failure === check.failure);
     if (!note) continue;
     if (actor && note.decision === 'proceed' && actor !== run.assignedTo) {
-      errors.push('Only the assigned visit lead can record a passing safety reassessment.');
+      report('Only the assigned visit lead can record a passing safety reassessment.', check, 'decision');
       continue;
     }
     const field = activeFields.find((f) => f.id === check.fieldId);
@@ -142,5 +156,5 @@ export function prepareSafety(
       } });
     }
   }
-  return { checks, notes, pending, errors };
+  return { checks, notes, pending, errors, issues };
 }

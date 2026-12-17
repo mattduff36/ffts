@@ -20,12 +20,20 @@ import {
 import { FieldInput, MediaPendingContext, control } from './FieldInputs';
 import { VisitWorksheet } from './VisitWorksheet';
 import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
+import type { ValidationIssue } from '@/lib/workbooks/validation';
+import type { WorkbookDraftCursor } from '@/lib/workbooks/run-draft';
+import { focusWorkbookControl, restoreWorkbookScroll, workbookScrollTop } from '@/lib/client/workbook-scroll';
+import { WorkbookValidation, ValidationScope, validationTarget } from './ValidationFeedback';
+import { useWorkbookPrivateDraft } from './useWorkbookPrivateDraft';
+import { useWorkbookLeaveGuard } from './useWorkbookLeaveGuard';
+import { WorkbookRequestError } from './Library';
 
 interface Props {
   run: WorkbookRun;
-  onSave: (patch: Partial<WorkbookRun>) => Promise<void>;
-  onAdvance: (patch: Partial<WorkbookRun>) => Promise<void>;
-  onStop: (patch: Partial<WorkbookRun>) => Promise<void>;
+  onSave: (patch: Partial<WorkbookRun>, draftVersion?: number) => Promise<void>;
+  onAdvance: (patch: Partial<WorkbookRun>, draftVersion?: number) => Promise<void>;
+  onStop: (patch: Partial<WorkbookRun>, draftVersion?: number) => Promise<void>;
+  onReload?: () => Promise<void>;
   readOnly?: boolean;
   focusOnOpen?: boolean;
   canSetJobResult: boolean;
@@ -38,7 +46,8 @@ function blankRows(run: WorkbookRun) {
     answers._assessment = [dailyDefaults(answers['site-assessment']?.[0])];
   if (run.stage === 'survey')
     for (const section of run.template.sections) {
-      if (!answers[section.id]) answers[section.id] = [{ _rowId: crypto.randomUUID() }];
+      if (!answers[section.id] || (!section.repeatable && !answers[section.id].length))
+        answers[section.id] = [{ _rowId: crypto.randomUUID() }];
     }
   return { answers, outcome: run.outcome };
 }
@@ -48,7 +57,7 @@ export default function Fieldwork(props: Props) {
     <Runner key={[props.run.id, props.run.stage, props.ownerId ?? 'guest'].join(':')} {...props} />
   );
 }
-function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen, canSetJobResult, ownerId, hospitalOptions = [] }: Props) {
+function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, focusOnOpen, canSetJobResult, ownerId, hospitalOptions = [] }: Props) {
   const frozen = readOnly || run.stage === 'complete' || run.stage === 'stopped';
   const [draft, setDraft] = useState(() => blankRows(run));
   const [pendingMedia, setPendingMedia] = useState(0);
@@ -56,12 +65,44 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
     [saving, setSaving] = useState(false);
   const [status, setStatus] = useState(''),
     [errors, setErrors] = useState<string[]>([]);
+  const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [sectionIndex, setSectionIndex] = useState(0);
-  const [recovery, setRecovery] = useState<typeof draft | null>(null);
+  const [recovery, setRecovery] = useState<{ draft: typeof draft; cursor?: WorkbookDraftCursor; base: string; revision?: number } | null>(null);
   const [storageReady, setStorageReady] = useState(false);
   const [deleteId, setDeleteId] = useState('');
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const formRef = useRef<HTMLDivElement>(null);
+  const sectionId = useRef('');
+  const cursor = () => ({
+    sectionId: sectionId.current,
+    scrollTop: formRef.current ? workbookScrollTop(formRef.current) : 0,
+  });
+  const privateDraft = useWorkbookPrivateDraft({
+    run, value: draft, dirty, enabled: Boolean(ownerId) && !frozen,
+    blocked: saving || pendingMedia > 0, cursor,
+  });
+  const [pendingFocus, requestFocus] = useState<ValidationIssue | 'top' | WorkbookDraftCursor | null>(null);
+  useEffect(() => {
+    const target = pendingFocus;
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      if ('scrollTop' in Object(target)) {
+        if (formRef.current) restoreWorkbookScroll(formRef.current, (target as WorkbookDraftCursor).scrollTop);
+      } else {
+        const element = target === 'top' ? formRef.current :
+          document.getElementById(validationTarget(target as ValidationIssue)) ??
+          document.getElementById(validationTarget({ ...(target as ValidationIssue), fieldId: undefined })) ??
+          document.getElementById(validationTarget({ sectionId: (target as ValidationIssue).sectionId })) ?? formRef.current;
+        if (element) {
+          const control = element.querySelector<HTMLElement>('input:not(:disabled),textarea:not(:disabled),select:not(:disabled)') ??
+            element.querySelector<HTMLElement>('button:not(:disabled)') ?? element;
+          focusWorkbookControl(target === 'top' ? element : control);
+        }
+      }
+      requestFocus(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pendingFocus]);
   useEffect(() => {
     if (focusOnOpen) formRef.current?.focus();
   }, [focusOnOpen]);
@@ -73,6 +114,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
       : '';
   const enteredRun = useRef(run);
   const token = (r: WorkbookRun) => JSON.stringify([r.stage, r.answers, r.outcome, r.safetyChecks]);
+  const baseRevision = useRef(run.revision);
   const baseline = useRef(token(run));
   const busy = useRef(false);
   const [online, setOnline] = useState(true);
@@ -89,15 +131,14 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
   useEffect(() => {
     let alive = true;
     if (storageKey)
-      void getWorkshopDraft<{ draft: typeof draft; base: string }>(storageKey)
+      void getWorkshopDraft<{ draft: typeof draft; base: string; revision?: number; cursor?: WorkbookDraftCursor }>(storageKey)
         .then((record) => {
           if (
             alive &&
             record &&
-            record.ownerId === ownerId &&
-            record.payload.base === baseline.current
+            record.ownerId === ownerId
           )
-            setRecovery(record.payload.draft);
+            setRecovery(record.payload);
         })
         .catch(() => {
           if (alive) setStatus('Device draft could not be opened.');
@@ -120,11 +161,11 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
           id: storageKey,
           ownerId,
           kind: 'workbook',
-          payload: { base: baseline.current, draft },
+          payload: { base: baseline.current, revision: baseRevision.current, draft, cursor: cursor() },
         })
       )
       .then(() => {
-        if (valid) setStatus('Draft saved on this device.');
+        if (valid) setStatus('Device recovery copy saved.');
       })
       .catch(() => {
         if (valid) setStatus('Device storage is unavailable. Save to FFTS before leaving.');
@@ -133,10 +174,33 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
       valid = false;
     };
   }, [dirty, storageKey, ownerId, draft, storageReady, saving]);
+  const positionSave = useRef<() => void>(() => {});
+  positionSave.current = () => {
+    if (!dirty || saving || pendingMedia || !storageReady || !storageKey || recovery || privateDraft.recovery) return;
+    queue.current = queue.current.catch(() => undefined).then(() => saveWorkshopDraft({
+      id: storageKey, ownerId, kind: 'workbook',
+      payload: { base: baseline.current, revision: baseRevision.current, draft, cursor: cursor() },
+    })).catch(() => setStatus('Device storage is unavailable. Save your private draft before leaving.'));
+    if (privateDraft.phase === 'saved') void privateDraft.savePosition().catch(() => undefined);
+  };
+  useEffect(() => {
+    let timeout: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => positionSave.current(), 800);
+    };
+    document.addEventListener('scroll', schedule, true);
+    schedule();
+    return () => {
+      clearTimeout(timeout);
+      document.removeEventListener('scroll', schedule, true);
+    };
+  }, [sectionIndex]);
   useEffect(() => {
     if (!dirty && !saving && run !== enteredRun.current) {
       enteredRun.current = run;
       baseline.current = token(run);
+      baseRevision.current = run.revision;
       setDraft(blankRows(run));
     }
   }, [run, dirty, saving]);
@@ -145,6 +209,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
     setDraft(next);
     setDirty(true);
     setErrors([]);
+    setIssues([]);
     setStatus('Changes pending.');
     setRecovery(null);
   }
@@ -161,6 +226,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
   });
   const index = Math.min(sectionIndex, Math.max(0, sections.length - 1));
   const section = sections[index];
+  sectionId.current = section?.id ?? '';
   const rows = section ? (draft.answers[section.id] ?? []) : [];
   function changeRows(sectionKey: string, next: AnswerRow[]) {
     edit({ ...draft, answers: { ...draft.answers, [sectionKey]: next } });
@@ -169,22 +235,54 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
     trackSiteUsageAction('workbook_section_change');
     setSectionIndex(i);
     setDeleteId('');
-    formRef.current?.focus();
+    requestFocus('top');
   }
-  function showErrors(messages: string[]) {
+  function showErrors(messages: string[], details: ValidationIssue[] = []) {
     setErrors(messages);
+    setIssues(details);
     requestAnimationFrame(() => feedback.current?.focus());
   }
+  function goToIssue(issue: ValidationIssue) {
+    const targetIndex = sections.findIndex((s) => s.id === issue.sectionId);
+    if (targetIndex >= 0) setSectionIndex(targetIndex);
+    requestFocus({ ...issue });
+  }
+  async function discardPrivate() {
+    if (busy.current || pendingMedia) throw new Error('Wait for the current operation to finish.');
+    busy.current = true;
+    setSaving(true);
+    try {
+      await privateDraft.discard();
+      await queue.current;
+      if (storageKey) await deleteWorkshopDraft(storageKey);
+      setDirty(false);
+      setRecovery(null);
+      setDraft(blankRows(run));
+      baseline.current = token(run);
+      baseRevision.current = run.revision;
+    } finally { busy.current = false; setSaving(false); }
+  }
+  const leaveDialog = useWorkbookLeaveGuard({
+    id: storageKey || run.id,
+    dirty: !frozen && (dirty || pendingMedia > 0 || saving || Boolean(recovery) || Boolean(privateDraft.recovery)),
+    save: async () => {
+      if (busy.current || pendingMedia) throw new Error('Wait for the current operation to finish.');
+      if (recovery) throw new Error('Restore or discard your device recovery copy first.');
+      await privateDraft.save();
+      await queue.current;
+    },
+    discard: discardPrivate,
+  });
   async function persist(advance: boolean) {
     if (busy.current || frozen || pendingMedia > 0) return;
     const stopping = advance && run.stage === 'assessment' && draft.answers._stop?.[0]?.requested === true;
     const result = prepareWorkbookPatch(run, draft, advance, stopping);
     if (result.errors.length) {
       trackSiteUsageAction('workbook_validation_failed');
-      showErrors(result.errors);
+      showErrors(result.errors, result.issues);
       return;
     }
-    if (dirty && baseline.current !== token(run)) {
+    if (dirty && (baseline.current !== token(run) || baseRevision.current !== run.revision)) {
       trackSiteUsageAction('workbook_revision_conflict');
       showErrors([
         'This workbook changed after you opened it. Reopen it and review the latest saved version before submitting.',
@@ -203,21 +301,26 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
     setErrors([]);
     try {
       await queue.current.catch(() => {});
-      await (stopping ? onStop : advance ? onAdvance : onSave)(result.patch);
+      await privateDraft.beginCommit();
+      await (stopping ? onStop : advance ? onAdvance : onSave)(result.patch, privateDraft.version());
+      privateDraft.committed();
       setDirty(false);
       setRecovery(null);
       const saved = { ...run, ...result.patch };
       baseline.current = token(saved);
-      if (storageKey) await deleteWorkshopDraft(storageKey).catch(() => {});
+      let cleanupFailed = false;
+      if (storageKey) await deleteWorkshopDraft(storageKey).catch(() => { cleanupFailed = true; });
       setDraft(blankRows(saved));
-      setStatus(stopping ? 'Stopped work recorded.' : advance ? 'Stage submitted.' : 'Saved to FFTS.');
+      setStatus(cleanupFailed ? 'Saved to FFTS, but the old device recovery copy could not be removed.' :
+        stopping ? 'Stopped work recorded.' : advance ? 'Stage submitted.' : 'Saved to FFTS.');
     } catch (e) {
       showErrors([
         e instanceof Error
           ? e.message
           : 'Could not save to FFTS. Your entered values are still here.',
-      ]);
+      ], e instanceof WorkbookRequestError ? e.issues : []);
     } finally {
+      privateDraft.endCommit();
       busy.current = false;
       setSaving(false);
     }
@@ -236,31 +339,63 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
         : 'Issue job sheet';
   return (
     <MediaPendingContext.Provider value={(delta) => setPendingMedia((n) => Math.max(0, n + delta))}>
+      <WorkbookValidation.Provider value={{ issues, sectionId: run.stage === 'assessment' ? '_assessment' : '_jobSheet' }}>
       <section aria-label={heading} className="min-w-0 space-y-5">
+        {leaveDialog}
+        {!frozen && !privateDraft.ready && (
+          <p role={privateDraft.error ? 'alert' : 'status'}>
+            {privateDraft.error || 'Opening your private draft…'}
+            {privateDraft.error && <Button variant="outline" onClick={() => void privateDraft.load()}>Retry opening draft</Button>}
+          </p>
+        )}
+        {privateDraft.recovery && (
+          <div className="space-y-3 rounded-md border border-slate-700 p-3" role="status">
+            <p>{!privateDraft.recovery.value ? 'The saved private copy was discarded or submitted in another tab. Your current input is retained.' :
+              privateDraft.recoveryMatches ? 'You have a private draft saved to FFTS.' : 'Your private draft is based on an older workbook or visit. Review the retained edits; do not reuse old signatures.'}</p>
+            {recovery && <p>There is also a device copy below. Review both; restoring one replaces the other recovery copy with your chosen edits.</p>}
+            {privateDraft.recovery.value && <details><summary>Review retained edits</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(privateDraft.recovery.value, null, 2)}</pre></details>}
+            {privateDraft.recoveryMatches && privateDraft.recovery.value && <Button variant="outline" onClick={() => {
+              const saved = privateDraft.recovery!;
+              edit({ ...saved.value!, answers: { ...run.answers, ...saved.value!.answers } });
+              const at = sections.findIndex((s) => s.id === saved.cursor.sectionId);
+              if (at >= 0) setSectionIndex(at);
+              requestFocus({ ...saved.cursor });
+              privateDraft.acceptRecovery();
+            }}>Restore private draft</Button>}
+            {!privateDraft.recovery.value && privateDraft.recoveryMatches && <Button variant="outline"
+              onClick={() => privateDraft.acceptRecovery()}>Keep my current input</Button>}
+            <Button variant="outline" onClick={() => void privateDraft.discard().catch((e: Error) => showErrors([e.message]))}>Discard private draft</Button>
+          </div>
+        )}
         {recovery && (
           <div
             className="flex flex-wrap items-center gap-3 rounded-md border border-slate-700 bg-slate-800 p-3"
             role="status"
           >
-            <span className="text-sm">There is an unsent draft on this device.</span>
-            <Button
+            <span className="text-sm">{recovery.base === baseline.current && (recovery.revision === undefined || recovery.revision === run.revision) ? 'There is an unsent draft on this device.' : 'This device recovery copy is based on an older workbook. Review it before discarding; old signatures must not be reused.'}</span>
+            <details><summary>Review device edits</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(recovery.draft, null, 2)}</pre></details>
+            {recovery.base === baseline.current && (recovery.revision === undefined || recovery.revision === run.revision) && <Button
               type="button"
               variant="outline"
               onClick={() => {
                 trackSiteUsageAction('workbook_recovery_restore');
-                edit(recovery);
+                if (privateDraft.recovery) privateDraft.acceptRecovery();
+                edit(recovery.draft);
+                const at = sections.findIndex((s) => s.id === recovery.cursor?.sectionId);
+                if (at >= 0) setSectionIndex(at);
+                requestFocus(recovery.cursor ? { ...recovery.cursor } : null);
                 setRecovery(null);
               }}
             >
               Restore draft
-            </Button>
+            </Button>}
             <Button
               type="button"
               variant="ghost"
               onClick={() => {
                 trackSiteUsageAction('workbook_recovery_discard');
-                setRecovery(null);
-                void deleteWorkshopDraft(storageKey).catch(() => {});
+                void deleteWorkshopDraft(storageKey).then(() => setRecovery(null))
+                  .catch(() => showErrors(['The device draft could not be discarded. Try again.']));
               }}
             >
               Discard device draft
@@ -269,7 +404,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
         )}
         {!online && (
           <p role="status" className="rounded-md border border-slate-700 p-3 text-sm">
-            Offline. Continue your draft here and reconnect to submit it to FFTS.
+            Connection unavailable. Your device recovery copy is not a submission. Reconnect to save to FFTS.
           </p>
         )}
         {errors.length > 0 && (
@@ -281,13 +416,14 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
           >
             <strong>Check these entries</strong>
             <ul className="mt-1 list-disc space-y-1 pl-5">
-              {errors.map((v, i) => (
-                <li key={i}>{v}</li>
+              {[...issues, ...errors.filter((message) => !issues.some((issue) => issue.message === message))
+                .map((message) => ({ message, sectionId: '' }))].map((issue, i) => (
+                <li key={i}>{issue.sectionId ? <button type="button" className="text-left underline" onClick={() => goToIssue(issue)}>{issue.message}</button> : issue.message}</li>
               ))}
             </ul>
           </div>
         )}
-        <div ref={formRef} tabIndex={-1} className="space-y-4 outline-none">
+        <div ref={formRef} role="region" aria-label="Workbook worksheet" tabIndex={-1} className="space-y-4 outline-none">
           {run.stage === 'survey' && section ? (
             <>
               <div className="grid min-w-0 gap-1 sm:max-w-md">
@@ -305,12 +441,12 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
                 >
                   {sections.map((s, i) => (
                     <option key={s.id} value={s.id}>
-                      {i + 1}. {s.title}
+                      {i + 1}. {s.title}{issues.some((issue) => issue.sectionId === s.id) ? ` (${issues.filter((issue) => issue.sectionId === s.id).length} errors)` : ''}
                     </option>
                   ))}
                 </select>
               </div>
-              <fieldset disabled={frozen || saving} className="min-w-0 space-y-4">
+              <fieldset id={validationTarget({ sectionId: section.id })} tabIndex={-1} disabled={frozen || saving || !privateDraft.ready || Boolean(privateDraft.recovery) || Boolean(recovery)} className="min-w-0 space-y-4 outline-none">
                 <legend className="pb-3 text-lg font-semibold">{section.title}</legend>
                 {rows.map((row, rowIndex) => {
                   const inherited = inheritedAnswers(state, section.id);
@@ -321,7 +457,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
                   const fields = section.fields.filter((f) => isVisible(f, values));
                   const rowId = String(row._rowId ?? rowIndex);
                   return (
-                    <div
+                    <ValidationScope key={rowId} sectionId={section.id} rowId={rowId}><div
                       key={rowId}
                       className="min-w-0 space-y-4 rounded-lg border border-slate-700 bg-slate-900 p-4 sm:p-5"
                     >
@@ -384,7 +520,7 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
                           }}
                         />
                       ))}
-                    </div>
+                    </div></ValidationScope>
                   );
                 })}
                 {section.repeatable && !frozen && (
@@ -432,15 +568,28 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
             <VisitWorksheet
               run={state}
               hospitalOptions={hospitalOptions}
-              disabled={frozen || saving}
+              disabled={frozen || saving || !privateDraft.ready || Boolean(privateDraft.recovery) || Boolean(recovery)}
               canSetJobResult={canSetJobResult}
               onChange={(patch) => edit({ ...draft, ...patch })}
             />
           )}
         </div>
+        {!frozen && (privateDraft.error || privateDraft.conflict) && <div role="alert" className="rounded-lg border border-red-500/70 p-3 text-sm">
+          {privateDraft.error || 'Review the changed private draft before continuing.'} Your entered values are retained.
+          {privateDraft.conflict ? <>
+            <details><summary>Review my current edits</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(draft, null, 2)}</pre></details>
+            <Button variant="outline" disabled={!onReload} onClick={() => void onReload?.().catch((e: Error) => showErrors([e.message]))}>Load latest workbook for review</Button>
+            <Button variant="outline" onClick={() => void privateDraft.load()}>Review saved private draft</Button>
+            <Button variant="outline" onClick={() => void discardPrivate().then(() => onReload?.()).catch((e: Error) => showErrors([e.message]))}>Discard my edits and use latest</Button>
+          </> : <Button variant="outline" onClick={() => void privateDraft.save().catch(() => undefined)}>Retry private save</Button>}
+        </div>}
         <div className="sticky bottom-0 z-10 flex flex-col items-stretch justify-between gap-2 sm:flex-row sm:items-center sm:gap-3 rounded-lg border border-slate-700 bg-slate-900 p-3 shadow">
           <span role="status" aria-live="polite" className="text-sm text-slate-300">
-            {frozen ? 'Read only' : status || (!dirty ? 'Saved to FFTS.' : 'Changes pending.')}
+            {frozen ? 'Read only' : privateDraft.phase === 'saving' ? 'Saving private draft…' :
+              privateDraft.phase === 'error' ? 'Private draft not saved. Retry before leaving.' :
+                dirty && privateDraft.phase === 'discarded' ? 'Private copy discarded. Current edits are not saved.' :
+                dirty && privateDraft.phase === 'saved' ? 'Private draft saved to FFTS. Not submitted.' :
+                  status || (!dirty ? 'Saved to FFTS.' : 'Changes pending.')}
           </span>
           {!frozen && (
             <div className="flex flex-wrap justify-end gap-2">
@@ -448,16 +597,25 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
                 type="button"
                 variant="outline"
                 className="min-h-11"
-                disabled={saving || pendingMedia > 0 || !online || !storageReady}
+                disabled={saving || pendingMedia > 0 || !online || !storageReady || !privateDraft.ready || Boolean(privateDraft.recovery) || Boolean(recovery)}
+                onClick={() => void privateDraft.save().catch(() => undefined)}
+              >
+                Save private draft
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={saving || pendingMedia > 0 || !online || !storageReady || !privateDraft.ready || Boolean(privateDraft.recovery) || Boolean(recovery)}
                 onClick={() => void persist(false)}
               >
                 <Save />
-                Save draft
+                Save to workbook
               </Button>
               <Button
                 type="button"
                 className="min-h-11 bg-brand-yellow text-slate-950 hover:bg-brand-yellow-hover focus-visible:ring-brand-yellow"
-                disabled={saving || pendingMedia > 0 || !online || !storageReady}
+                disabled={saving || pendingMedia > 0 || !online || !storageReady || !privateDraft.ready || Boolean(privateDraft.recovery) || Boolean(recovery)}
                 onClick={() => void persist(true)}
               >
                 {saving ? 'Saving…' : nextLabel}
@@ -465,7 +623,9 @@ function Runner({ run, onSave, onAdvance, onStop, readOnly = false, focusOnOpen,
             </div>
           )}
         </div>
+        {errors.length > 0 && <p className="text-sm text-red-300">Not submitted. Resolve {issues.length || errors.length} highlighted issue(s) above and try again.</p>}
       </section>
+      </WorkbookValidation.Provider>
     </MediaPendingContext.Provider>
   );
 }

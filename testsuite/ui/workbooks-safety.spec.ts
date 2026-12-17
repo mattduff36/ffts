@@ -39,7 +39,7 @@ test('answer tiles, solo assessment, A&E and stopped work retain safety gates', 
     choices(scope, label).getByRole('radio', { name: value, exact: true }).locator('..').click();
   async function save(page: Page) {
     const response = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/workbooks' && r.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await page.getByRole('button', { name: 'Save to workbook', exact: true }).click();
     expect((await response).status()).toBe(200);
     await expect(page.getByText('Saved to FFTS.', { exact: true })).toBeVisible();
   }
@@ -164,9 +164,17 @@ test('answer tiles, solo assessment, A&E and stopped work retain safety gates', 
     const risk = c.getByRole('group', { name: 'Safety follow-up: PPE – checked and fit for use?', exact: true });
     await expect(risk).toBeVisible();
     await risk.getByLabel('Control measures / action taken', { exact: true }).fill('Draft isolation note');
-    await expect(c.getByText('Draft saved on this device.', { exact: true })).toBeVisible();
+    await c.getByRole('button', { name: 'Save private draft', exact: true }).click();
+    await expect(c.getByText('Private draft saved to FFTS. Not submitted.', { exact: true })).toBeVisible();
+    await c.getByRole('button', { name: 'Back to field work', exact: true }).click();
+    const leave = c.getByRole('alertdialog', { name: 'Leave this workbook?', exact: true });
+    await leave.getByRole('button', { name: 'Stay', exact: true }).click();
+    await expect(risk.getByLabel('Control measures / action taken', { exact: true })).toHaveValue('Draft isolation note');
+    await c.getByRole('button', { name: 'Back to field work', exact: true }).click();
+    await leave.getByRole('button', { name: 'Save and leave', exact: true }).click();
+    await expect(leave).toHaveCount(0);
     await open(c, run.id);
-    await c.getByRole('button', { name: 'Restore draft', exact: true }).click();
+    await c.getByRole('button', { name: 'Restore private draft', exact: true }).click();
     await expect(risk.getByLabel('Control measures / action taken', { exact: true })).toHaveValue('Draft isolation note');
     await save(c);
     await open(c, run.id);

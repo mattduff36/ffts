@@ -214,4 +214,30 @@ describe('Workbooks field answers', () => {
       ).errors
     ).toContain('Record the reason or describe what work is outstanding.');
   });
+  it('locates conditional daily, stopped-work, completion and customer-signature errors', () => {
+    const assessment = prepareWorkbookPatch(run('assessment', {}), {
+      answers: { _assessment: [{ ...daily, water: 'Yes', operators: 1 }] },
+    }, true);
+    expect(assessment.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sectionId: '_assessment', fieldId: 'waterPlan' }),
+      expect.objectContaining({ sectionId: '_assessment', fieldId: 'operatorSign1' }),
+    ]));
+    expect(assessment.errors.every((message) => assessment.issues.some((issue) => issue.message === message))).toBe(true);
+    const stopped = prepareWorkbookPatch(run('assessment', {}), {
+      outcome: incompleteJob, answers: { _assessment: [daily], _stop: [{ requested: true }] },
+    }, false, true);
+    expect(stopped.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sectionId: '_stop', fieldId: 'reason' }),
+      expect.objectContaining({ sectionId: '_stop', fieldId: 'signature' }),
+    ]));
+    const sheet = run('job-sheet', { 'work-items': [{ _rowId: 't1', 'item-description': 'T1' }] });
+    const completion = prepareWorkbookPatch(sheet, {
+      outcome: readyToInvoice, answers: { _jobSheet: [{ crewLead: 'Lead', actualMinutes: 60, customerStatus: 'Signed on site' }] },
+    }, true);
+    expect(completion.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sectionId: '_completion', rowId: 't1', fieldId: 'result' }),
+      expect.objectContaining({ sectionId: '_jobSheet', fieldId: 'customerName' }),
+      expect.objectContaining({ sectionId: '_jobSheet', fieldId: 'signature' }),
+    ]));
+  });
 });

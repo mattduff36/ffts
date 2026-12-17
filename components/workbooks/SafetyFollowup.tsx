@@ -1,10 +1,11 @@
 'use client';
 
 import type { WorkbookRun } from '@/lib/workbooks/model';
-import { currentSafety, emptySafetyNote, failedSafetyFields, type SafetyNote } from '@/lib/workbooks/safety';
+import { currentSafety, emptySafetyNote, failedSafetyFields, safetyRowId, type SafetyNote } from '@/lib/workbooks/safety';
 import { FieldInput } from './FieldInputs';
 import { AnswerChoices } from './AnswerChoices';
 import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
+import { ValidationScope, validationTarget } from './ValidationFeedback';
 
 export function SafetyFollowup({ run, disabled, canReassess, stopping = false, onChange }: {
   run: WorkbookRun;
@@ -20,7 +21,7 @@ export function SafetyFollowup({ run, disabled, canReassess, stopping = false, o
   const notes = run.answers._safetyFollowup ?? [];
   if (!checks.length && !unsaved.length && !run.answers._safetyFailed?.length) return null;
   return (
-    <section aria-label="Safety follow-up" className="min-w-0 space-y-3 rounded-lg border border-amber-500/60 bg-slate-900 p-4">
+    <section id={validationTarget({ sectionId: '_safetyFollowup' })} tabIndex={-1} aria-label="Safety follow-up" className="min-w-0 space-y-3 rounded-lg border border-amber-500/60 bg-slate-900 p-4">
       <h3 className="font-semibold text-amber-200">Safety follow-up</h3>
       <p className="text-sm text-slate-300">
         {stopping
@@ -29,7 +30,7 @@ export function SafetyFollowup({ run, disabled, canReassess, stopping = false, o
       </p>
       {Boolean(unsaved.length || run.answers._safetyFailed?.length) && (
         <p role="status" className="text-sm text-amber-200">
-          Save the draft to record newly failed checks before entering their follow-up.
+          Use Save to workbook to record newly failed checks before entering their follow-up. Private autosave does not record a safety decision.
         </p>
       )}
       {checks.map((check) => {
@@ -43,7 +44,7 @@ export function SafetyFollowup({ run, disabled, canReassess, stopping = false, o
           onChange([...notes.filter((n) => n.fieldId !== check.fieldId), { ...note, [key]: value }]);
         };
         return (
-          <div role="group" aria-label={'Safety follow-up: ' + check.risk} key={[check.visitId, check.date, check.fieldId].join(':')} className="min-w-0 space-y-3 border-t border-slate-700 pt-3">
+          <ValidationScope key={safetyRowId(check)} sectionId="_safetyFollowup" rowId={safetyRowId(check)}><div id={validationTarget({ sectionId: '_safetyFollowup', rowId: safetyRowId(check) })} tabIndex={-1} role="group" aria-label={'Safety follow-up: ' + check.risk} className="min-w-0 space-y-3 border-t border-slate-700 pt-3">
             <h4 className="break-words font-medium">{check.risk}</h4>
             <p className="text-sm text-amber-200">
               {check.status === 'open' ? 'Unresolved' : 'Resolved'} · {check.date.split('-').reverse().join('/')}
@@ -60,7 +61,7 @@ export function SafetyFollowup({ run, disabled, canReassess, stopping = false, o
                     value={note[id as keyof SafetyNote]} onChange={(v) => set(id, v)} />
                 ))}
                 <div className="space-y-3">
-                  <AnswerChoices label="Follow-up decision" value={note.decision} onChange={(value) => set('decision', value)}
+                  <AnswerChoices fieldId="decision" label="Follow-up decision" value={note.decision} onChange={(value) => set('decision', value)}
                     options={[
                       { value: 'open', label: 'Follow-up still open' },
                       ...(canReassess ? [{ value: 'proceed', label: 'Safe to proceed after reassessment' }] : []),
@@ -93,7 +94,7 @@ export function SafetyFollowup({ run, disabled, canReassess, stopping = false, o
                 ))}
               </ol>
             </details>
-          </div>
+          </div></ValidationScope>
         );
       })}
     </section>

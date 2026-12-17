@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { SignaturePad } from '@/components/forms/SignaturePad';
 import type { Field } from '@/lib/workbooks/template';
 import { trackSiteUsageAction } from '@/lib/analytics/site-usage';
+import { FieldFeedback } from './ValidationFeedback';
 import {
   galleryValue,
   maxGalleryPhotos,
@@ -240,7 +241,10 @@ function HospitalInput({ field, value, onChange, options }: FieldInputProps & { 
   );
 }
 
-export function FieldInput({ field, value, onChange, hospitalOptions, outcomes }: FieldInputProps) {
+export function FieldInput(props: FieldInputProps) {
+  return <FieldFeedback fieldId={props.field.id}><FieldControl {...props} /></FieldFeedback>;
+}
+function FieldControl({ field, value, onChange, hospitalOptions, outcomes }: FieldInputProps) {
   const id = useId();
   const name = field.label + (field.required ? ' (required)' : '');
   const string = textValue(value);

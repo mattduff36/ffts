@@ -8,6 +8,8 @@ import {
   pilotFailure,
 } from '@/lib/server/workbooks-access';
 import { joeTemplate, validateTemplate, type WorkbookTemplate } from '@/lib/workbooks/template';
+import { validDesignerDraft } from '@/lib/workbooks/designer-draft';
+import { advanceDesignerDraft, checkDesignerDraft, lockDesignerDraft } from '@/lib/server/workbooks-designer-drafts';
 export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
@@ -33,13 +35,12 @@ export async function GET() {
         )
       ).rows.map((r) => r.body as WorkbookTemplate);
     });
-    const draft = await withFinanceDb(
-      async (db) =>
-        (await db.query('SELECT body FROM workbooks_pilot.drafts WHERE actor=$1', [actor.id]))
-          .rows[0]?.body ?? null,
-      true
-    );
-    return NextResponse.json({ templates, draft, userId: actor.id });
+    const recovery = await withFinanceDb(async (db) => {
+      const state = await lockDesignerDraft(db, actor.id);
+      const draft = (await db.query('SELECT body FROM workbooks_pilot.drafts WHERE actor=$1', [actor.id])).rows[0]?.body ?? null;
+      return { draft, draftVersion: state.version, draftCursor: state.cursor };
+    });
+    return NextResponse.json({ templates, ...recovery, userId: actor.id }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (e) {
     return pilotFailure(e);
   }
@@ -49,21 +50,25 @@ export async function POST(request: Request) {
     localMutation(request);
     const actor = await pilotActor();
     managerOnly(actor);
-    const body = await request.json();
-    await withFinanceDb(async (db) => {
+    const raw = await request.text();
+    if (raw.length > 4_000_000) throw new PilotError('The template draft is too large.', 413);
+    let body: Record<string, unknown>;
+    try { body = JSON.parse(raw); } catch { throw new PilotError('Invalid workbook request.'); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new PilotError('Invalid workbook request.');
+    const draftVersion = await withFinanceDb(async (db) => {
+      const version = await checkDesignerDraft(db, actor.id, body.draftVersion);
       const template = body.template as WorkbookTemplate;
       if (body.discardDraft) {
         await db.query('DELETE FROM workbooks_pilot.drafts WHERE actor=$1', [actor.id]);
-        return;
+        return advanceDesignerDraft(db, actor.id, version);
       }
       if (body.draft) {
-        const errors = validateTemplate(body.draft);
-        if (errors.length) throw new PilotError(errors.join(' '));
+        if (!validDesignerDraft(body.draft)) throw new PilotError('Invalid Designer draft structure.');
         await db.query(
           'INSERT INTO workbooks_pilot.drafts(actor,template_id,body) VALUES($1,$2,$3) ON CONFLICT(actor) DO UPDATE SET template_id=excluded.template_id,body=excluded.body',
           [actor.id, body.draft.id, body.draft]
         );
-        return;
+        return advanceDesignerDraft(db, actor.id, version, body.cursor);
       }
       const id = body.retire ?? template?.id;
       if (typeof id !== 'string') throw new PilotError('Choose a workbook.');
@@ -95,8 +100,9 @@ export async function POST(request: Request) {
         "DELETE FROM workbooks_pilot.drafts WHERE actor=$1 AND template_id=$2 AND (body->>'version')::int <= $3",
         [actor.id, id, body.version ?? template?.version]
       );
+      return advanceDesignerDraft(db, actor.id, version);
     });
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, draftVersion }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (e) {
     return pilotFailure(e);
   }

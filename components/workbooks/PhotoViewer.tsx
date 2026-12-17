@@ -385,6 +385,9 @@ function Viewer({
         if (thumb.length > 560000) throw Error('Image too large. Crop it or download a copy.');
         const x = await uploadPhoto(run, photo.id, file, thumb, versions[0]?.version || 0);
         if (!x) throw Error('Photo storage is not configured yet.');
+        // The save has completed even if the updated full-size image is still loading.
+        prev([]);
+        future([]);
         historyList(x.versions);
         show(x.versions[0].url);
         window.dispatchEvent(
@@ -591,4 +594,32 @@ function Viewer({
       </div>
     </dialog>
   );
+}
+
+// Render outside disabled form controls so signed stages still have a usable viewer.
+export function WorkbookPhotos({run,answers}:{run:string;answers:unknown}) {
+  const byId=new Map<string,GalleryPhoto>()
+  function visit(value:unknown) {
+    if(!value||typeof value!=='object')return
+    if('id' in value && typeof value.id==='string' && 'src' in value &&
+       typeof value.src==='string' && value.src.startsWith('data:image/jpeg;base64,')){
+      byId.set(value.id,value as GalleryPhoto)
+      return
+    }
+    Object.values(value).forEach(visit)
+  }
+  visit(answers)
+  const photos=[...byId.values()]
+  if(!photos.length)return null
+  return <PhotoRun.Provider value={run}>
+    <details className="rounded-lg border border-slate-700 bg-slate-900">
+      <summary className="min-h-11 cursor-pointer p-3 text-sm font-semibold">Workbook photos ({photos.length})</summary>
+      <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 lg:grid-cols-6">
+        {photos.map((p,i)=><figure key={p.id} className="min-w-0">
+          <PhotoButton photos={photos} index={i} small />
+          {p.caption&&<figcaption className="break-words text-xs">{p.caption}</figcaption>}
+        </figure>)}
+      </div>
+    </details>
+  </PhotoRun.Provider>
 }

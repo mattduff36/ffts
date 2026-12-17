@@ -27,7 +27,7 @@ export function VisitWorkbooksButton(){
   const [open,setOpen]=useState(false);
   const trigger=useRef<HTMLButtonElement>(null);
   if(!enabled)return null;
-  return <><Button ref={trigger} variant="outline" className={schedulingControlStyles.outline+' min-h-11'} onClick={()=>setOpen(true)}>Visit workbooks</Button>
+  return <><Button ref={trigger} variant="outline" className={schedulingControlStyles.outline+' min-h-11 md:hidden'} onClick={()=>setOpen(true)}>Visit workbooks</Button>
     {open&&<SchedulingNavPanel module="workbooks" onClose={()=>setOpen(false)} returnFocus={()=>trigger.current?.focus({preventScroll:true})}/>}</>;
 }
 import { ExternalLink, X } from 'lucide-react';

@@ -1,4 +1,5 @@
 'use client';
+import { WorkbookPhotos } from './PhotoViewer';
 import { PageLoader } from '@/components/ui/page-loader';
 import { PanelLoader } from '@/components/ui/panel-loader';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -279,6 +280,7 @@ export function Workspace({ manager, userId, context }: { manager: boolean; user
               {run.visitDate && <span> · Work date {run.visitDate.split('-').reverse().join('/')}</span>}
             </p>
           </header>
+          {run.stage !== 'survey' && <WorkbookPhotos key={run.id} run={run.id} answers={run.answers} />}
           {Boolean(openSafety(run, true).length) && (
             <p role="status" className="rounded-lg border border-amber-500/60 p-3 text-sm text-amber-200">
               {openSafety(run, true).length} unresolved safety check(s). See Safety follow-up in the visit assessment.

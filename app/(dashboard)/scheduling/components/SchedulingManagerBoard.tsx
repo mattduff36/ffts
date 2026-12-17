@@ -6562,7 +6562,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
             contentClassName="flex-col items-start justify-between gap-3 sm:flex-row sm:flex-wrap sm:items-center"
             headingClassName="min-w-0 shrink space-y-1"
             titleClassName="sm:whitespace-nowrap"
-            descriptionClassName="truncate"
+            descriptionClassName="whitespace-normal sm:truncate"
             actionsClassName="w-full shrink-0 sm:w-auto"
             actions={(
               <ScheduleExpandingActionGroup className="flex-wrap">

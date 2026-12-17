@@ -80,7 +80,7 @@ test('answer tiles, solo assessment, A&E and stopped work retain safety gates', 
   }
   try {
     await Promise.all([login(p, 'admin'), login(c, 'employee')]);
-    const initial = await (await p.request.get('/api/workbooks')).json();
+    const initial = await (await p.request.get('/api/workbooks', {timeout: 45000})).json();
     originalHospitals = initial.settings.hospitals ?? [];
     settingsTouched = true;
     expect((await p.request.post('/api/workbooks', { data: { action: 'settings', settings: { ...initial.settings, hospitals: [] }, version: initial.settingsVersion } })).status()).toBe(200);

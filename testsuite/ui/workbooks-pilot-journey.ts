@@ -452,7 +452,7 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     );
     await btn(p, 'Save override').click();
     expect((await overrideResponse).status()).toBe(200);
-    const quoteResult = await p.request.get('/api/quotes/' + final.quoteId);
+    const quoteResult = await p.request.get('/api/quotes/' + final.quoteId, {timeout: 45000});
     expect(quoteResult.status()).toBe(200);
     expect((await quoteResult.json()).quote).toMatchObject({
       workbook_job_result: { result: 'Job complete - ready to invoice', date: visitDay },

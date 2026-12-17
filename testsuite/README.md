@@ -140,3 +140,5 @@ The existing `workbooks-safety` browser journey also covers native radio keyboar
 Evidence is under ignored `testsuite/reports/workbook-answers-local/`. After the online-draft prerequisite above, these checks need no additional migration or build and involve no hosted fixture, message or reminder delivery.
 
 The Workbooks pilot journey opens a synthetic 600×400 PNG full screen, draws and saves a pen mark (screenshot `02-photo-markup.png`), then adds two custom risks and controls before the visit lead signs the assessment. It staffs only its new synthetic booking on the verified development target and removes that assignment by its returned ID during cleanup.
+
+The safety test allows 45 seconds for the first Workbooks fetch and the pilot allows 45 seconds for the final quote lookup so a cold development server can compile those routes.

@@ -1066,7 +1066,7 @@ input[type="number"] {
 /* A faint green cast belongs to the canvas; cards and tables stay neutral. */
 .app-canvas { background-image: linear-gradient(135deg, #262926, #1b1e1c, #111412); }
 .schedule-team-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.schedule-manager-layout { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(18rem, auto); }
+.schedule-manager-layout { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 .schedule-manager-layout > .schedule-resources-panel,
 .schedule-manager-layout > .schedule-teams-panel { height: 22rem; }
 .schedule-manager-layout > .schedule-board-panel { height: 44rem; }

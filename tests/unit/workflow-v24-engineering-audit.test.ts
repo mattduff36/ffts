@@ -78,14 +78,17 @@ describe('TEE V2.4 economical engineering audit', () => {
       finaliseStart.indexOf('assertProtocolGitBinding')
     );
     const applyStart = protocol.indexOf('export function applyFinaliseProtocolOutcome');
-    const applyEnd = protocol.indexOf('export function commitFinaliseCorrelationStateAndProtocols');
+    const applyEnd = protocol.indexOf('export const FINALISE_PASSED_COMMIT_PENDING_KIND', applyStart);
+    expect(applyEnd).toBeGreaterThan(applyStart);
     const applyBody = protocol.slice(applyStart, applyEnd);
     expect(applyBody).toMatch(/Intentionally do not write protocol\.json yet/);
-    expect(applyBody.indexOf("if (params.outcome !== 'passed')")).toBeGreaterThan(0);
-    expect(applyBody.indexOf('writeJsonAtomic')).toBeGreaterThan(0);
-    expect(applyBody.indexOf('writeJsonAtomic')).toBeLessThan(
-      applyBody.indexOf('Intentionally do not write protocol.json yet')
-    );
+    const failure = applyBody.indexOf("if (params.outcome !== 'passed')");
+    const success = applyBody.indexOf('const finalized: WorkflowProtocolRecord');
+    expect(failure).toBeGreaterThan(0);
+    expect(success).toBeGreaterThan(failure);
+    expect(applyBody.slice(failure, success)).toContain('writeProtocolRecord(params.repoRoot, failedRecord)');
+    expect(applyBody.slice(0, failure) + applyBody.slice(success)).not.toMatch(/writeProtocolRecord\s*\(/);
+    expect(applyBody).not.toMatch(/writeJsonAtomic\s*\(/);
   });
 
   it('mutation/rehash, captured-vs-current, Git scope, fail-closed, and cross-binding remain wired', () => {

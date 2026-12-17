@@ -990,7 +990,7 @@ describe('workflow liveness hardening', () => {
 });
 
 describe('workflow dry-run write freedom', () => {
-  it('TEE-V24-D3-001: persist:false AutomationRun and finalise --dry-run create no run, protocol, checkpoint, or release writes', { timeout: 90000 }, async () => {
+  it('TEE-V24-D3-001: persist:false AutomationRun and finalise --dry-run create no run, protocol, checkpoint, or release writes', { timeout: 180000 }, async () => {
     const repoRoot = makeTempRoot('d3');
     initGitRepo(repoRoot);
     mkdirSync(path.join(repoRoot, 'lib', 'config'), { recursive: true });

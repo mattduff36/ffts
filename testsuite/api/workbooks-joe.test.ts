@@ -30,7 +30,7 @@ describe('Development confirmed workbook feedback', () => {
   afterEach(async () => { if (db) { await db.query('rollback'); await db.end(); } });
   it('permits the sole booked operative to self-assess; rejects other users, missing assignments and missing checks', async () => {
     const visible = (await readPilot(db, lead())).runs.find((r: WorkbookRun) => r.id === run.id);
-    expect(visible.visitCrew.map((p: { id: string }) => p.id)).toEqual([lead().id]);
+    expect(visible?.visitCrew?.map((p: { id: string }) => p.id)).toEqual([lead().id]);
     await expect(call('advance', { answers: run.answers }, admin())).rejects.toThrow('assigned visit lead');
     await expect(call('advance', { answers: run.answers }, other())).rejects.toThrow('Workbook unavailable');
     await expect(call('advance', { answers: { ...run.answers, _assessment: [{ ...safetyDaily, signature: '' }] } })).rejects.toThrow('signature');

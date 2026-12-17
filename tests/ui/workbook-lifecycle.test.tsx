@@ -52,7 +52,7 @@ describe('Workbook validation and recovery', () => {
     fieldwork();
     await settle();
     expect(screen.getByLabelText('Site name (required)')).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Submit survey', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit survey' }));
     const summary = screen.getByRole('alert');
     expect(within(summary).getByRole('button', { name: 'Complete Items.' })).toBeVisible();
     expect(screen.getByRole('option', { name: /Site \(1 errors\)/ })).toBeInTheDocument();
@@ -119,7 +119,7 @@ describe('Workbook validation and recovery', () => {
     await settle();
     expect(screen.getByLabelText('Site name (required)')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Submit survey' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Restore draft', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
     await settle();
     expect(screen.getByLabelText('Site name (required)')).toBeEnabled();
     expect(screen.getByLabelText('Site name (required)')).toHaveValue('Device copy');
@@ -131,7 +131,7 @@ describe('Workbook validation and recovery', () => {
       _stop: [{ requested: true, reason: 'Unsafe', lead: 'Lead', acknowledged: true, signature: 'data:image/png;base64,iVBORw0KGgo=' }],
     } } });
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Record unable to proceed', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Record unable to proceed' }));
     fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Enter a whole number of operators from 0 to 50.' }));
     await frames();
     expect(screen.getByLabelText('Number of operators besides the visit lead (required)')).toHaveFocus();
@@ -196,13 +196,13 @@ describe('Workbook creation', () => {
       .mockRejectedValue(new Error('List refresh interrupted'));
     render(<Workspace manager={false} userId="person" />);
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Follow-ups', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Follow-ups' }));
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Resolve' }));
     await settle();
     expect(screen.getByRole('alert')).toHaveTextContent('The change was saved, but the list could not refresh.');
     await act(async () => { finish(state); await stale; });
-    fireEvent.click(screen.getByRole('button', { name: 'Field work', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Field work' }));
     await settle();
     expect(screen.getByText('Job sheet', { exact: true })).toBeVisible();
     expect(screen.queryByText('Site survey', { exact: true })).toBeNull();
@@ -238,7 +238,7 @@ describe('Workbook leave protection', () => {
     expect(hasWorkshopDirtyDrafts()).toBe(true);
     expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Switch workbook' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stay', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stay' }));
     expect(go).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Switch workbook' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save and leave' }));

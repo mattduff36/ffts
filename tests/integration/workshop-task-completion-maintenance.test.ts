@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import * as dotenv from 'dotenv';
+import { readFileSync } from 'node:fs';
 import * as path from 'path';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
@@ -20,6 +21,8 @@ describeOrSkip('Workshop Task Completion with Maintenance Updates', () => {
   let testVehicleId: string;
   let testTaskId: string;
   let testUserId: string;
+  let createdCategoryId: string | undefined;
+  let serviceId: string;
 
   beforeAll(async () => {
     supabase = createClient(supabaseUrl, supabaseServiceKey);
@@ -32,7 +35,7 @@ describeOrSkip('Workshop Task Completion with Maintenance Updates', () => {
     if (userError) throw new Error(`Failed to create user: ${userError.message}`);
     testUserId = userData.user!.id;
 
-    const { error: profileError } = await supabase.from('profiles').insert({
+    const { error: profileError } = await supabase.from('profiles').upsert({
       id: testUserId,
       full_name: 'Test User',
     });
@@ -62,15 +65,30 @@ describeOrSkip('Workshop Task Completion with Maintenance Updates', () => {
       .select('id')
       .ilike('name', '%service%')
       .eq('applies_to', 'van')
-      .single();
-    if (categoryError || !serviceCategory) throw new Error(`Failed to find service category: ${categoryError?.message}`);
+      .limit(1).maybeSingle();
+    if (categoryError) throw categoryError;
+    if (!serviceCategory) {
+      // Empty development databases may lack the seed. Exercise the real migration payload.
+      const migration = readFileSync(path.resolve('supabase/migrations/20260116_add_category_completion_updates.sql'), 'utf8');
+      const config = migration.match(/SET completion_updates = '([^']+)'::jsonb/)?.[1];
+      if (!config) throw new Error('Service seed missing from migration');
+      const slug = 'test-service-' + crypto.randomUUID();
+      const { data, error } = await supabase.from('workshop_task_categories').insert({
+        name: slug, slug, applies_to: 'van', created_by: testUserId, completion_updates: JSON.parse(config),
+      }).select('id').single();
+      if (error) throw error;
+      createdCategoryId = data.id;
+      serviceId = data.id;
+    } else {
+      serviceId = serviceCategory.id;
+    }
 
     const { data: task, error: taskError } = await supabase
       .from('actions')
       .insert({
         action_type: 'workshop_vehicle_task',
         van_id: testVehicleId,
-        workshop_category_id: serviceCategory.id,
+        workshop_category_id: serviceId,
         title: 'Test Service Task',
         description: 'Test service work',
         priority: 'medium',
@@ -90,6 +108,7 @@ describeOrSkip('Workshop Task Completion with Maintenance Updates', () => {
     if (testTaskId) {
       await supabase.from('actions').delete().eq('id', testTaskId);
     }
+    if (createdCategoryId) await supabase.from('workshop_task_categories').delete().eq('id', createdCategoryId).throwOnError();
     if (testVehicleId) {
       await supabase.from('maintenance_history').delete().eq('van_id', testVehicleId);
       await supabase.from('vehicle_maintenance').delete().eq('van_id', testVehicleId);
@@ -105,6 +124,7 @@ describeOrSkip('Workshop Task Completion with Maintenance Updates', () => {
     const { data: serviceCategory } = await supabase
       .from('workshop_task_categories')
       .select('id, name, completion_updates')
+      .eq('id', serviceId)
       .ilike('name', '%service%')
       .eq('applies_to', 'van')
       .single();

@@ -24,21 +24,41 @@ const describeOrSkip = shouldSkip ? describe.skip : describe;
 describeOrSkip('Fleet Module Workflows', () => {
   let supabase: SupabaseClient;
   let testVehicleId: string;
+  let fixtures: SupabaseClient;
 
   beforeAll(async () => {
     supabase = createClient(supabaseUrl!, supabaseKey!);
     
     // Authenticate as test user
-    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+    const { error: authError } = await supabase.auth.signInWithPassword({
       email: process.env.TEST_USER_EMAIL || 'test@example.com',
       password: process.env.TEST_USER_PASSWORD || 'test123456',
     });
 
     if (authError) throw authError;
-    void authData.user!.id;
+    fixtures = createClient(supabaseUrl!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const category = await fixtures.from('van_categories').select('id').limit(1).single().throwOnError();
+    const { data: van, error } = await fixtures.from('vans')
+      .insert({ category_id: category.data.id, reg_number: 'ZZ99' + crypto.randomUUID().slice(0, 8), status: 'active' })
+      .select('id').single();
+    if (error) throw error;
+    testVehicleId = van.id;
+    const maintenance = await fixtures.from('vehicle_maintenance')
+      .select('id').eq('van_id', testVehicleId).maybeSingle();
+    if (maintenance.error) throw maintenance.error;
+    if (!maintenance.data) {
+      const result = await fixtures.from('vehicle_maintenance').insert({ van_id: testVehicleId });
+      if (result.error) throw result.error;
+    }
   });
 
   afterAll(async () => {
+    if (testVehicleId) {
+      await fixtures.from('vehicle_maintenance').delete().eq('van_id', testVehicleId).throwOnError();
+      await fixtures.from('vans').delete().eq('id', testVehicleId).throwOnError();
+    }
     await supabase.auth.signOut();
   });
 
@@ -48,7 +68,7 @@ describeOrSkip('Fleet Module Workflows', () => {
         .from('vehicle_maintenance')
         .select(`
           *,
-          vehicles!inner(id, reg_number, nickname)
+          vans!inner(id, reg_number, nickname)
         `);
 
       expect(error).toBeNull();
@@ -69,26 +89,12 @@ describeOrSkip('Fleet Module Workflows', () => {
     });
 
     it('should fetch vehicle with maintenance data', async () => {
-      // SAFETY: ONLY get test vehicles starting with ZZ99
-      const { data: vehicles } = await supabase
-        .from('vans')
-        .select('id')
-        .ilike('reg_number', 'ZZ99%')
-        .neq('status', 'deleted')
-        .limit(1);
-
-      if (!vehicles || vehicles.length === 0) {
-        console.log('No ZZ99 test vehicles found, skipping test');
-        return;
-      }
-
-      const vehicleId = vehicles[0].id;
-
+      const vehicleId = testVehicleId;
       const { data: vehicleData, error } = await supabase
         .from('vehicle_maintenance')
         .select(`
           *,
-          vehicles!inner(
+          vans!inner(
             id,
             reg_number,
             nickname,
@@ -99,28 +105,11 @@ describeOrSkip('Fleet Module Workflows', () => {
         .eq('van_id', vehicleId)
         .maybeSingle();
 
-      if (error) {
-        console.log('Error fetching vehicle data:', error);
-      }
-      
-      if (!vehicleData) {
-        console.log('No maintenance record found for vehicle, skipping test');
-        return;
-      }
-
-      expect(vehicleData).toBeDefined();
+      expect(error).toBeNull();
       expect(vehicleData?.van_id).toBe(vehicleId);
-      
-      // Set testVehicleId for other tests
-      testVehicleId = vehicleId;
     });
 
     it('should update vehicle maintenance data', async () => {
-      if (!testVehicleId) {
-        console.log('No test vehicle, skipping test');
-        return;
-      }
-
       // First, get the vehicle_maintenance record ID
       const { data: vmRecord } = await supabase
         .from('vehicle_maintenance')
@@ -128,10 +117,7 @@ describeOrSkip('Fleet Module Workflows', () => {
         .eq('van_id', testVehicleId)
         .single();
 
-      if (!vmRecord) {
-        console.log('No vehicle_maintenance record found, skipping test');
-        return;
-      }
+      if (!vmRecord) throw new Error('Missing test van maintenance record');
 
       // SAFETY: Using obviously invalid mileage (999997) so corruption is immediately visible
       const updates = {
@@ -157,11 +143,11 @@ describeOrSkip('Fleet Module Workflows', () => {
         .from('actions')
         .select(`
           *,
-          vehicle:vehicles!van_id(id, reg_number, nickname),
+          vehicle:vans!van_id(id, reg_number, nickname),
           category:workshop_task_categories(id, name, slug),
           subcategory:workshop_task_subcategories(id, name, slug)
         `)
-        .eq('action_type', 'workshop_task')
+        .eq('action_type', 'workshop_vehicle_task')
         .order('created_at', { ascending: false });
 
       expect(error).toBeNull();
@@ -173,7 +159,7 @@ describeOrSkip('Fleet Module Workflows', () => {
       const { data: pendingTasks, error } = await supabase
         .from('actions')
         .select('*')
-        .eq('action_type', 'workshop_task')
+        .eq('action_type', 'workshop_vehicle_task')
         .eq('status', 'pending');
 
       expect(error).toBeNull();
@@ -190,7 +176,7 @@ describeOrSkip('Fleet Module Workflows', () => {
       const { data: vehicleTasks, error } = await supabase
         .from('actions')
         .select('*')
-        .eq('action_type', 'workshop_task')
+        .eq('action_type', 'workshop_vehicle_task')
         .eq('van_id', testVehicleId);
 
       expect(error).toBeNull();
@@ -204,9 +190,9 @@ describeOrSkip('Fleet Module Workflows', () => {
         .from('vehicle_maintenance')
         .select(`
           *,
-          vehicles!inner(id, status)
+          vans!inner(id, status)
         `)
-        .neq('vehicles.status', 'deleted');
+        .neq('vans.status', 'deleted');
 
       expect(error).toBeNull();
       expect(vehicles).toBeDefined();

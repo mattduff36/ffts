@@ -8,6 +8,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 import * as dotenv from 'dotenv';
+import { getTestUser } from '../../testsuite/helpers/auth';
+import { verifyDevelopmentAppTarget } from '../../testsuite/helpers/preflight';
 import { resolve } from 'path';
 
 dotenv.config({ path: resolve(process.cwd(), '.env.local') });
@@ -38,7 +40,20 @@ describeOrSkip('Error Details API - Subcategory Tasks', () => {
   let testTaskId: string;
   let testUserId: string;
 
+  let appOrigin: string;
+  let cookie: string;
+  let createdVan = false;
   beforeAll(async () => {
+    ({ appOrigin } = await verifyDevelopmentAppTarget());
+    const user = getTestUser('admin');
+    const login = await fetch(appOrigin + '/api/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: user.email, password: user.password }),
+    });
+    expect(login.ok).toBe(true);
+    cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    if (!user.userId) throw new Error('Missing development admin ID');
+    testUserId = user.userId;
     // Get or create test vehicle
     const { data: existingVehicle } = await supabase
       .from('vans')
@@ -66,17 +81,16 @@ describeOrSkip('Error Details API - Subcategory Tasks', () => {
         .single();
 
       testVehicleId = newVehicle!.id;
+      createdVan = true;
     }
 
-    // Get a user for task creation
-    const { data: users } = await supabase.auth.admin.listUsers();
-    testUserId = users.users[0].id;
-
     // Create test category
-    const { data: category } = await supabase
+    const { data: category, error: categoryError } = await supabase
       .from('workshop_task_categories')
       .insert({
         name: 'Test Error Category',
+        applies_to: 'van',
+        created_by: testUserId,
         slug: 'test-error-category',
         is_active: true,
         sort_order: 999,
@@ -84,14 +98,16 @@ describeOrSkip('Error Details API - Subcategory Tasks', () => {
       .select('id')
       .single();
 
+    if (categoryError) throw categoryError;
     testCategoryId = category!.id;
 
     // Create test subcategory
-    const { data: subcategory } = await supabase
+    const { data: subcategory, error: subcategoryError } = await supabase
       .from('workshop_task_subcategories')
       .insert({
         category_id: testCategoryId,
         name: 'Test Error Subcategory',
+        created_by: testUserId,
         slug: 'test-error-subcategory',
         is_active: true,
         sort_order: 1,
@@ -99,14 +115,17 @@ describeOrSkip('Error Details API - Subcategory Tasks', () => {
       .select('id')
       .single();
 
+    if (subcategoryError) throw subcategoryError;
     testSubcategoryId = subcategory!.id;
 
     // Create test task using the subcategory
-    const { data: task } = await supabase
+    const { data: task, error: taskError } = await supabase
       .from('actions')
       .insert({
         van_id: testVehicleId,
         title: 'Test Error Task',
+        action_type: 'workshop_vehicle_task',
+        priority: 'medium',
         status: 'pending',
         workshop_category_id: testCategoryId,
         workshop_subcategory_id: testSubcategoryId,
@@ -116,6 +135,7 @@ describeOrSkip('Error Details API - Subcategory Tasks', () => {
       .select('id')
       .single();
 
+    if (taskError) throw taskError;
     testTaskId = task!.id;
   });
 
@@ -130,14 +150,16 @@ describeOrSkip('Error Details API - Subcategory Tasks', () => {
     if (testCategoryId) {
       await supabase.from('workshop_task_categories').delete().eq('id', testCategoryId);
     }
-    // Keep test vehicle for potential reuse in other tests
+    if (createdVan) await supabase.from('vans').delete().eq('id', testVehicleId);
+    if (cookie) await fetch(appOrigin + '/api/auth/logout', { method: 'POST', headers: { cookie } });
   });
 
   it('should return error details for subcategory with tasks', async () => {
     const response = await fetch(
-      `http://localhost:4000/api/errors/details/subcategory-tasks?id=${testSubcategoryId}`,
+      `${appOrigin}/api/errors/details/subcategory-tasks?id=${testSubcategoryId}`,
       {
         headers: {
+          cookie,
           'Content-Type': 'application/json',
         },
       }
@@ -180,9 +202,10 @@ describeOrSkip('Error Details API - Subcategory Tasks', () => {
   it('should return 404 for non-existent subcategory', async () => {
     const fakeId = '00000000-0000-0000-0000-000000000000';
     const response = await fetch(
-      `http://localhost:4000/api/errors/details/subcategory-tasks?id=${fakeId}`,
+      `${appOrigin}/api/errors/details/subcategory-tasks?id=${fakeId}`,
       {
         headers: {
+          cookie,
           'Content-Type': 'application/json',
         },
       }
@@ -195,9 +218,10 @@ describeOrSkip('Error Details API - Subcategory Tasks', () => {
 
   it('should return 400 when id parameter is missing', async () => {
     const response = await fetch(
-      'http://localhost:4000/api/errors/details/subcategory-tasks',
+      appOrigin + '/api/errors/details/subcategory-tasks',
       {
         headers: {
+          cookie,
           'Content-Type': 'application/json',
         },
       }
@@ -210,9 +234,10 @@ describeOrSkip('Error Details API - Subcategory Tasks', () => {
 
   it('should include vehicle information in task items', async () => {
     const response = await fetch(
-      `http://localhost:4000/api/errors/details/subcategory-tasks?id=${testSubcategoryId}`,
+      `${appOrigin}/api/errors/details/subcategory-tasks?id=${testSubcategoryId}`,
       {
         headers: {
+          cookie,
           'Content-Type': 'application/json',
         },
       }
@@ -227,9 +252,10 @@ describeOrSkip('Error Details API - Subcategory Tasks', () => {
 
   it('should include status breakdown in summary', async () => {
     const response = await fetch(
-      `http://localhost:4000/api/errors/details/subcategory-tasks?id=${testSubcategoryId}`,
+      `${appOrigin}/api/errors/details/subcategory-tasks?id=${testSubcategoryId}`,
       {
         headers: {
+          cookie,
           'Content-Type': 'application/json',
         },
       }

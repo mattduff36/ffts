@@ -660,7 +660,8 @@ test.describe('@scheduling Scheduling', () => {
   test('Projects queue places an open Project through customer selection', async ({ page }) => {
     const { fixture, projectScheduleRequests } = await mockManagerBoard(page);
     await page.goto('/scheduling');
-    await page.getByRole('tab', { name: 'Projects (1)' }).click();
+    // Wait for both the unfinished board job and the open project candidate.
+    await page.getByRole('tab', { name: 'Projects (2)' }).click();
     const projectQuote = page.getByTestId(
       'schedule-quote-99999999-9999-4999-8999-999999999999'
     );

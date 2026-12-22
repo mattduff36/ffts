@@ -131,7 +131,8 @@ function EnquiryWorkspace({ panel, scope }: { panel: boolean; scope: string }) {
       }
       const message = e instanceof Error ? e.message : 'Could not save. Please retry.';
       setError(message);
-      toast.error(message);
+      // Leave the sticky Save controls reachable for an immediate retry on phones.
+      toast.error(message, { position: 'top-center', id: 'enquiry-save-error' });
     } finally { pending.current = false; setBusy(false); }
   };
   const back = () => show(view === 'new' ? 'list' : 'detail', view === 'new' ? '' : id);

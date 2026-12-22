@@ -22,7 +22,10 @@ export async function write(data: string, file?: File) {
   const form = new FormData();
   form.set('data', data);
   if (file) form.set('file', file);
-  return result<{ id: string }>(await fetch('/api/enquiries', {
+  const response = await fetch('/api/enquiries', {
     method: 'POST', headers: file ? undefined : { 'Content-Type': 'application/json' }, body: file ? form : data,
-  }));
+  }).catch(() => {
+    throw new Error('Save not confirmed. Check your connection and retry without changing the details.');
+  });
+  return result<{ id: string }>(response);
 }

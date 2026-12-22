@@ -19,7 +19,7 @@ function leftoverPlaywrightEnv(): NodeJS.ProcessEnv {
   delete env.VITEST_POOL_ID;
   delete env.VITEST_MODE;
   env.NODE_ENV = 'development';
-  env.TESTSUITE_BASE_URL = process.env.TESTSUITE_BASE_URL || 'http://localhost:4000';
+  // Inherit an explicit override or let Playwright resolve the verified app origin.
   return env;
 }
 

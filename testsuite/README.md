@@ -6,6 +6,8 @@ The dedicated `testsuite/` folder is the finalise smoke and workflow suite. It c
 
 When checking a local production-mode build against the verified development database, set `$env:TESTSUITE_BASE_URL = 'http://localhost:4000'` in **both** the server and Playwright shells before starting them. Playwright API requests need the localhost hostname for secure cookies over local HTTP. Keep the target preflight and cookie protections enabled.
 
+For the normal development server, let the shared target configuration choose the origin. The scheduling plant browser test also uses this default, so its nested Playwright run can verify the same target as the app.
+
 - API guards in `testsuite/api`
 - Playwright UI workflows in `testsuite/ui`
 - Shared deterministic fixtures and cleanup in `testsuite/helpers`

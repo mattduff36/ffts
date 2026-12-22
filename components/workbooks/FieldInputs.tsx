@@ -1,5 +1,6 @@
 'use client';
 
+import { RequiredMark } from '@/components/ui/label';
 import { createContext, useContext, useId, useRef, useState, type ChangeEvent } from 'react';
 import { PhotoButton, PhotoRun } from './PhotoViewer';
 import { uploadWorkbookPhoto } from '@/lib/client/workbook-photos';
@@ -120,7 +121,7 @@ export function PhotoGallery({
       }}
       className="min-w-0 space-y-3"
     >
-      <legend className={labelClass}>{label}</legend>
+      <legend className={labelClass}>{label}{label.endsWith(' (required)') && <RequiredMark />}</legend>
       {photos.length > 0 && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {photos.map((p, index) => (
@@ -223,7 +224,7 @@ function Signature({ field, value, onChange }: FieldInputProps) {
     <fieldset className="space-y-2">
       <legend className={labelClass}>
         {field.label}
-        {field.required ? ' (required)' : ''}
+        {field.required && <> (required)<RequiredMark /></>}
       </legend>
       {image && !drawing && (
         <>
@@ -270,7 +271,7 @@ function HospitalInput({
     <div className="min-w-0 space-y-2">
       <label className={labelClass} htmlFor={id}>
         {field.label}
-        {field.required ? ' (required)' : ''}
+        {field.required && <> (required)<RequiredMark /></>}
       </label>
       <select
         id={id}
@@ -287,7 +288,7 @@ function HospitalInput({
       {other && (
         <>
           <label className={labelClass} htmlFor={id + '-other'}>
-            Other A&E (required)
+            Other A&E (required)<RequiredMark />
           </label>
           <Input
             id={id + '-other'}
@@ -344,13 +345,13 @@ function FieldControl({ field, value, onChange, hospitalOptions, outcomes }: Fie
           checked={value === 'Acknowledged'}
           onChange={(e) => onChange(e.target.checked ? 'Acknowledged' : '')}
         />
-        <span>{name}</span>
+        <span>{name}{field.required && <RequiredMark />}</span>
       </label>
     );
   if (field.type === 'multi')
     return (
       <fieldset className="space-y-2">
-        <legend className={labelClass}>{name}</legend>
+        <legend className={labelClass}>{name}{field.required && <RequiredMark />}</legend>
         <div className="flex flex-wrap gap-2">
           {(field.options ?? []).map((opt) => {
             const selected = Array.isArray(value)
@@ -380,11 +381,12 @@ function FieldControl({ field, value, onChange, hospitalOptions, outcomes }: Fie
   return (
     <div className="min-w-0 space-y-2">
       <label className={labelClass} htmlFor={id}>
-        {name}
+        {name}{field.required && <RequiredMark />}
       </label>
       {field.type === 'textarea' ? (
         <Textarea
           id={id}
+          aria-required={field.required}
           rows={3}
           maxLength={8000}
           value={string}
@@ -393,6 +395,7 @@ function FieldControl({ field, value, onChange, hospitalOptions, outcomes }: Fie
       ) : (
         <Input
           id={id}
+          aria-required={field.required}
           className="min-h-11"
           type={
             field.type === 'cost' || field.type === 'number'

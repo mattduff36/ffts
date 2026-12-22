@@ -117,6 +117,7 @@ export type SchedulingQueueItem =
     };
 
 export interface ScheduleVisit {
+  enquiry_released_at?: string | null;
   id: string;
   job_id: string;
   sequence_number: number;

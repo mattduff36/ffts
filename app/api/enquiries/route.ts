@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { changeSchema } from '@/lib/enquiries';
+import { changeSchema, queueFilterSchema, type QuoteCandidate, type QuoteLink } from '@/lib/enquiries';
 import { withFinanceDb } from '@/lib/server/job-finance-db';
 import { localMutation, managerOnly, PilotError, pilotFailure } from '@/lib/server/workbooks-access';
-import { current, enquiryActor } from '@/lib/server/enquiries-access';
-import { change, details, directory, download, search } from '@/lib/server/enquiries';
+import { current, enquiryActor, stale } from '@/lib/server/enquiries-access';
+import { change, details, directory, download, linkedQuotes, search } from '@/lib/server/enquiries';
 import { requireSensitiveModuleAccess } from '@/lib/server/sensitive-module-access';
 import { createClient } from '@/lib/supabase/server';
 
@@ -14,6 +14,17 @@ const uuid = (value: unknown) => {
   if (!z.uuid().safeParse(value).success) throw new PilotError('Choose a valid record.');
   return String(value);
 };
+
+async function cardQuotes(ids: string[]) {
+  const links = new Map<string, QuoteLink>();
+  if (await requireSensitiveModuleAccess('quotes')) return links;
+  const client = await createClient();
+  const { data, error } = await client.from('quotes')
+    .select('id,quote_reference,base_quote_reference,status,commercial_status').in('id', ids);
+  if (error) throw new PilotError('Unable to load linked quotes.', 500);
+  for (const { id, ...link } of data) links.set(id, link);
+  return links;
+}
 
 export async function GET(req: Request) {
   try {
@@ -36,28 +47,42 @@ export async function GET(req: Request) {
       if (quote) {
         const { data, error } = await client.from('quotes').select('id').eq('id', quote).maybeSingle();
         if (error || !data) throw new PilotError('Quote unavailable.', 403);
+        if (params.has('source')) {
+          const [source] = await withFinanceDb(db => linkedQuotes(db, actor, [quote]), true);
+          return NextResponse.json(source ? { id: source.id, reference: source.reference } : null, { headers });
+        }
       } else if (id) {
         const row = await withFinanceDb(db => current(db, actor, id), true);
         if (row.status !== 'Complete') throw new PilotError('Complete the enquiry first.', 409);
-        const query = client.from('quotes').select('id,quote_reference,base_quote_reference');
+        if (params.has('token') && row.token !== params.get('token')) throw stale();
+        const query = client.from('quotes').select('id,quote_reference,base_quote_reference,subject_line,project_description,total,quote_date,status,commercial_status');
         const { data, error } = await (row.quote_id ? query.eq('id', row.quote_id) :
           query.eq('customer_id', row.customer_id).eq('customer_site_id', row.site_id)
             .eq('is_latest_version', true).order('created_at', { ascending: false }));
         if (error) throw new PilotError('Unable to load matching quotes.', 500);
-        return NextResponse.json(data, { headers });
-      }
+        const taken = new Set(row.quote_id || !data.length ? [] :
+          (await withFinanceDb(db => linkedQuotes(db, actor, data.map(q => q.id)), true)).map(r => r.candidate));
+        const candidates: QuoteCandidate[] = data.filter(q => !taken.has(q.id))
+          .map(({ subject_line, project_description, ...q }) => ({
+            ...q, title: subject_line?.trim() || project_description?.trim() || 'Untitled quote',
+          }));
+        return NextResponse.json(candidates, { headers });
+      } else throw new PilotError('Choose an enquiry.');
     }
     const offset = Math.max(0, Math.min(1000000, parseInt(params.get('offset') ?? '', 10) || 0));
+    const filter = queueFilterSchema.safeParse(params.get('filter') ?? 'All');
+    if (!filter.success) throw new PilotError('Choose a valid enquiry filter.');
     const data = await withFinanceDb(async db => {
       if (params.has('directory')) return directory(db, actor);
       if (id) return details(db, actor, id, params.has('run') ? uuid(params.get('run')) : null);
-      return search(db, actor, (params.get('q') ?? '').trim().slice(0, 200), offset, quote);
+      return search(db, actor, (params.get('q') ?? '').trim().slice(0, 200), offset, quote, filter.data, cardQuotes);
     }, true);
     return NextResponse.json(data, { headers });
   } catch (e) { return pilotFailure(e); }
 }
 
 export async function POST(req: Request) {
+  let linking = false;
   try {
     localMutation(req);
     const actor = await enquiryActor();
@@ -69,13 +94,20 @@ export async function POST(req: Request) {
     const token = z.string().max(64).parse(body.token);
     const upload = form?.get('file');
     const file = upload instanceof Blob ? Buffer.from(await upload.arrayBuffer()) : undefined;
+    if (input.action === 'review') {
+      managerOnly(actor);
+      const denied = await requireSensitiveModuleAccess('quotes');
+      if (denied) return denied;
+    }
     if (input.action === 'link') {
+      linking = true;
       managerOnly(actor);
       const denied = await requireSensitiveModuleAccess('quotes');
       if (denied) return denied;
       const client = await createClient();
       const { data, error } = await client.from('quotes').select('id').eq('id', input.quote).maybeSingle();
-      if (error || !data) throw new PilotError('Quote unavailable.', 403);
+      if (error) throw new PilotError('Unable to verify this quote.', 500);
+      if (!data) throw new PilotError('Quote unavailable. Choose another matching quote.', 409);
     }
     const result = await withFinanceDb(db => change(db, actor, id, token, request, input, file));
     return NextResponse.json(result, { headers });
@@ -83,8 +115,9 @@ export async function POST(req: Request) {
     if (e instanceof z.ZodError || e instanceof SyntaxError)
       return pilotFailure(new PilotError(e instanceof z.ZodError ? `Check ${e.issues[0].path.join(' ')}: ${e.issues[0].message}` : 'Invalid request.'));
     if (e instanceof Error && (e.message.includes('RESOURCE_OVERLAP') ||
-        ('code' in e && ['23505', '40P01', '55P03'].includes(String(e.code)))))
-      return pilotFailure(new PilotError('Conflicting booking or existing link. Refresh and review before retrying.', 409));
+        ('code' in e && ['23505', '40P01', '55P03', '40001'].includes(String(e.code)))))
+      return pilotFailure(new PilotError(linking ? 'Quote link conflict. Review the refreshed enquiry and matching quotes.' :
+        'Conflicting booking or existing link. Refresh and review before retrying.', 409));
     return pilotFailure(e);
   }
 }

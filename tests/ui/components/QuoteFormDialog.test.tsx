@@ -82,6 +82,23 @@ describe('QuoteFormDialog', () => {
     expect(hours).toHaveValue(2.25);
   });
 
+  it('waits for enquiry metadata, uses the exact active site and preserves typed edits', () => {
+    mockUseAuth.mockReturnValue({ profile: { id: 'manager-1' } });
+    const props = { ...baseProps, initialCustomerId: 'customer-1', initialSiteId: 'site-1' };
+    const site = { id: 'site-1', customer_id: 'customer-1', site_name: 'Woodland', is_active: true,
+      primary_contact_name: 'Site Contact', address_line_1: '2 Meadow Lane' };
+    const customers = [{ ...baseProps.customers[0], sites: [site] } as never];
+    const { rerender } = render(<QuoteFormDialog {...props} customers={[]} />);
+    rerender(<QuoteFormDialog {...props} customers={customers} />);
+    expect((screen.getByLabelText('Site address') as HTMLTextAreaElement).value).toContain('2 Meadow Lane');
+    const contact = screen.getByLabelText('For the attention of');
+    expect(contact).toHaveValue('Site Contact');
+    fireEvent.change(contact, {target: { value: 'My edit' }});
+    rerender(<QuoteFormDialog {...props} customers={[...customers]} />);
+    expect(contact).toHaveValue('My edit');
+    expect(screen.queryByRole('button', {name: 'Mark as Sent'})).toBeNull();
+  });
+
   it('retains the saved site when the native select emits an empty value during an options refresh', () => {
     mockUseAuth.mockReturnValue({ profile: { id: 'manager-1' } });
     const site = { id: 'site-1', customer_id: 'customer-1', site_name: 'Woodland', is_active: true };
@@ -170,9 +187,9 @@ describe('QuoteFormDialog', () => {
 
     expect(screen.getByText('Quote Details')).toBeInTheDocument();
     expect(screen.getByText('Quote Content')).toBeInTheDocument();
-    expect(screen.getByText('Title *')).toBeInTheDocument();
-    expect(screen.getByText('Summary *')).toBeInTheDocument();
-    expect(screen.getByText('Scope *')).toBeInTheDocument();
+    expect(screen.getByText('Title').querySelector('.required-mark')).toHaveTextContent('*');
+    expect(screen.getByText('Summary').querySelector('.required-mark')).toHaveTextContent('*');
+    expect(screen.getByText('Scope').querySelector('.required-mark')).toHaveTextContent('*');
     expect(screen.getByText('Estimated Duration (days)')).toBeInTheDocument();
     expect(screen.queryByText('Requester Initials')).not.toBeInTheDocument();
     expect(screen.queryByText('Approver')).not.toBeInTheDocument();

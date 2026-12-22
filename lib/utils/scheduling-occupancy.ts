@@ -1,3 +1,4 @@
+import { capacityEnd } from '@/lib/utils/scheduling';
 import { formatScheduleVisitTime, getScheduleVisitDate } from '@/lib/utils/scheduling';
 import type {
   ScheduleAssignment,
@@ -219,6 +220,7 @@ export function buildEmployeeOccupancySegments(input: {
     if (
       !visit
       || visit.status === 'cancelled'
+      || capacityEnd(visit) === visit.starts_at
       || getScheduleVisitDate(visit.starts_at) !== input.workDate
     ) {
       continue;
@@ -226,7 +228,7 @@ export function buildEmployeeOccupancySegments(input: {
     segments = overlayOccupancyState(
       segments,
       getOccupancyVisitMinutes(visit.starts_at),
-      getOccupancyVisitMinutes(visit.ends_at),
+      getOccupancyVisitMinutes(capacityEnd(visit)),
       'booked'
     );
   }
@@ -292,6 +294,7 @@ export function buildPlantOccupancySegments(input: {
     if (
       !visit
       || visit.status === 'cancelled'
+      || capacityEnd(visit) === visit.starts_at
       || getScheduleVisitDate(visit.starts_at) !== input.workDate
     ) {
       continue;
@@ -299,7 +302,7 @@ export function buildPlantOccupancySegments(input: {
     segments = overlayOccupancyState(
       segments,
       getOccupancyVisitMinutes(visit.starts_at),
-      getOccupancyVisitMinutes(visit.ends_at),
+      getOccupancyVisitMinutes(capacityEnd(visit)),
       'booked'
     );
   }

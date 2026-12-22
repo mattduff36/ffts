@@ -1,0 +1,139 @@
+/** @vitest-environment happy-dom */
+
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import Enquiries from '@/components/enquiries/Enquiries';
+import { EnquiryLink } from '@/components/enquiries/EnquiryLink';
+import { PilotAvailable } from '@/components/workbooks/PilotLink';
+
+const auth = vi.hoisted(() => ({ user: { id: 'office' }, isManager: true, isAdmin: false }));
+vi.mock('@/lib/hooks/useAuth', () => ({ useAuth: () => auth }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/components/ui/panel-loader', () => ({ PanelLoader: () => null }));
+vi.mock('@/components/scheduling-panels/PanelAccess', () => ({ PanelAccess: ({ children }: { children: ReactNode }) => children }));
+vi.mock('@/components/workbooks/Fieldwork', () => ({ default: () => null }));
+vi.mock('@/components/workbooks/Library', () => ({
+  WorkbookRequestError: class extends Error { constructor(message: string, readonly status: number) { super(message); } },
+}));
+vi.mock('@/components/workbooks/useWorkbookLeaveGuard', () => ({}));
+vi.mock('@/components/enquiries/IntakeForm', () => ({ control: '', IntakeForm: () => null }));
+vi.mock('@/app/(dashboard)/quotes/components/QuoteCreationHost', () => ({
+  QuoteCreationHost: ({ onCreated }: { onCreated: (quote: { id: string }) => void }) =>
+    <button onClick={() => onCreated({ id: 'draft' })}>Save draft</button>,
+}));
+
+const quote = { id: 'draft', title: 'Tree work', quote_reference: 'Q1-R1', base_quote_reference: 'Q1',
+  quote_date: '2026-12-21', total: 1234.5, status: 'draft', commercial_status: 'open' };
+const item = { id: 'e', reference: 'ENQ-1', status: 'Complete', customer: 'Example', site: 'Site', received: '2026-12-20',
+  intake: { received: '2026-12-20' }, owners: [], files: [], surveys: [], completed_at: '2026-12-22T10:30:00Z',
+  completed_by_name: 'Surveyor', linked: false, token: 'v1' };
+const request = vi.fn();
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
+function mount(children: ReactNode) {
+  return render(<QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>);
+}
+beforeEach(() => {
+  auth.isManager = true;
+  vi.stubGlobal('fetch', request.mockReset());
+  window.history.replaceState(null, '', '/enquiries');
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('Office queue', () => {
+  it.each([true, false])('keeps search and filter on return, panel=%s', async panel => {
+    const lists: URLSearchParams[] = [];
+    request.mockImplementation(async (url: string) => {
+      const params = new URL(url, window.location.href).searchParams;
+      if (params.has('matches')) return json([quote]);
+      if (params.has('id')) return json({ manager: true, item: { ...item, linked: true } });
+      lists.push(params);
+      return json({ manager: true, cards: [{ ...item, linked: true, quote }] });
+    });
+    mount(<Enquiries panel={panel} />);
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'Tree' } });
+    fireEvent.change(screen.getByLabelText('Queue'), { target: { value: 'Quoted' } });
+    expect((await screen.findByRole('link', { name: /Q1-R1/ })).getAttribute('href')).toBe('/quotes/overview/Q1');
+    fireEvent.click(screen.getByRole('button', { name: /ENQ-1.*Complete/ }));
+    expect(window.location.search).toBe(panel ? '' : '?id=e');
+    await screen.findByText(/Completed by Surveyor .*22\/12\/2026/);
+    fireEvent.click(screen.getByText('Back to enquiries'));
+    await screen.findByText('ENQ-1');
+    expect(screen.getByDisplayValue('Tree')).toBeTruthy();
+    expect(screen.getByDisplayValue('Quoted')).toBeTruthy();
+    expect(lists.at(-1)?.get('q')).toBe('Tree');
+    expect(lists.at(-1)?.get('filter')).toBe('Quoted');
+    expect(window.location.search).toBe('');
+  });
+  it('selects a created draft and refreshes the detail and candidates after a link race', async () => {
+    let created = false, lost = false, details = 0, matches = 0;
+    request.mockImplementation(async (url: string, init: RequestInit) => {
+      if (init.method === 'POST') {
+        lost = true;
+        return json({ error: 'Quote link conflict.' }, 409);
+      }
+      if (url.includes('&matches')) {
+        matches++;
+        return json(created && !lost ? [quote] : []);
+      }
+      if (url.includes('id=e')) {
+        details++;
+        return json({ manager: true, item });
+      }
+      return json({ manager: true, cards: [item] });
+    });
+    mount(<Enquiries />);
+    await screen.findByText('Awaiting quote', { selector: 'span' });
+    fireEvent.click(screen.getByText('ENQ-1'));
+    fireEvent.click(await screen.findByText('Create quote'));
+    created = true;
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByRole('option', { name: /Q1-R1 .*Tree work .*£1,234.50 .*21\/12\/2026 .*Draft/ });
+    expect(screen.getByDisplayValue(/Q1-R1/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Link quote'));
+    await screen.findByText('Quote link conflict.');
+    await screen.findByText('No matching quotes.');
+    expect(details).toBe(2);
+    expect(matches).toBe(3);
+    expect(screen.getByText('Link quote').hasAttribute('disabled')).toBe(true);
+  });
+  it.each([true, false])('distinguishes an empty office from no field assignments, manager=%s', async manager => {
+    auth.isManager = manager;
+    request.mockImplementation(async () => json({ manager, cards: [] }));
+    mount(<Enquiries />);
+    await screen.findByText(manager ? /No enquiries yet/ : /No active enquiries assigned/);
+    expect(Boolean(screen.queryByLabelText('Queue'))).toBe(manager);
+    expect(Boolean(screen.queryByText('New enquiry'))).toBe(manager);
+  });
+  it('reloads the enquiry instead of retrying a stale picker token when another user linked it', async () => {
+    request.mockImplementationOnce(async () => json({ manager: true, cards: [item] }))
+      .mockImplementationOnce(async () => json({ manager: true, item }))
+      .mockImplementationOnce(async () => json({ error: 'Stale' }, 409))
+      .mockImplementationOnce(async () => json({ manager: true, item: { ...item, linked: true, token: 'v2' } }))
+      .mockImplementationOnce(async () => json([quote]));
+    mount(<Enquiries />);
+    fireEvent.click(await screen.findByText('ENQ-1'));
+    fireEvent.click(await screen.findByText('Refresh enquiry'));
+    await screen.findByRole('link', { name: /Q1-R1/ });
+    expect(screen.queryByText('Link quote')).toBeNull();
+    expect(request.mock.calls.at(-1)?.[0]).toContain('token=v2');
+  });
+  it('hides the source link for non-managers even after a cached manager response', async () => {
+    request.mockImplementation(async () => json({ id: 'e', reference: 'ENQ-1' }));
+    const client = new QueryClient();
+    const source = () => <QueryClientProvider client={client}>
+      <PilotAvailable.Provider value><EnquiryLink quote="quote" /></PilotAvailable.Provider>
+    </QueryClientProvider>;
+    const { rerender } = render(source());
+    expect((await screen.findByRole('link')).getAttribute('href')).toBe('/enquiries?id=e');
+    auth.isManager = false;
+    rerender(source());
+    await waitFor(() => expect(screen.queryByRole('link')).toBeNull());
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});

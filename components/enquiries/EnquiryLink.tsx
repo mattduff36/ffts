@@ -7,19 +7,19 @@ import { PilotAvailable } from '@/components/workbooks/PilotLink';
 
 export function EnquiryLink({ quote }: { quote: string }) {
   const { user, isManager, isAdmin } = useAuth();
-  const enabled = useContext(PilotAvailable);
+  const enabled = useContext(PilotAvailable) && !!user && (isManager || isAdmin);
   const result = useQuery({
     queryKey: ['quote-enquiry', user?.id, quote],
-    enabled: enabled && !!user && (isManager || isAdmin),
+    enabled,
     retry: false, gcTime: 0,
     queryFn: async () => {
-      const response = await fetch(`/api/enquiries?quote=${quote}`, { cache: 'no-store' });
+      const response = await fetch(`/api/enquiries?quote=${encodeURIComponent(quote)}&source`, { cache: 'no-store' });
       if (!response.ok) throw new Error('Enquiry unavailable');
-      const data: { cards: { id: string; reference: string }[] } = await response.json();
-      return data.cards[0] ?? null;
+      const data: { id: string; reference: string } | null = await response.json();
+      return data;
     },
   });
-  if (!result.data || result.isError) return null;
+  if (!enabled || !result.data || result.isError) return null;
   return <a href={`/enquiries?id=${result.data.id}`} className="underline" target="_blank" rel="noopener noreferrer">
     Enquiry {result.data.reference}
   </a>;

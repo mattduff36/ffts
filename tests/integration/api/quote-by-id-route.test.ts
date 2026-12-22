@@ -396,6 +396,22 @@ describe('PATCH /api/quotes/[id]', () => {
     }));
   });
 
+  it.each(['mark_as_sent', 'confirm_and_send', 'approve_and_send', 'submit_for_approval'])(
+    'requires review before %s for a linked enquiry with outstanding checks', async action => {
+      const { PATCH } = await import('@/app/api/quotes/[id]/route');
+      const { pendingQuoteReview } = await import('@/lib/server/enquiry-checks');
+      vi.mocked(pendingQuoteReview).mockResolvedValueOnce('ENQ-11');
+      mockFetchQuoteBundle.mockResolvedValueOnce({ quote: { is_latest_version: true } });
+      const request = new NextRequest('http://localhost/api/quotes/quote-1', {
+        method: 'PATCH', body: JSON.stringify({ action }),
+      });
+      const response = await PATCH(request, { params: Promise.resolve({ id: 'quote-1' }) });
+      expect(response.status).toBe(409);
+      expect((await response.json()).error).toContain('ENQ-11');
+      expect(mockSendQuoteToCustomerEmail).not.toHaveBeenCalled();
+      expect(mockQuoteUpdate).not.toHaveBeenCalled();
+    });
+
   it('returns a validation error when mark_as_sent has no customer email', async () => {
     const { PATCH } = await import('@/app/api/quotes/[id]/route');
     mockFetchQuoteBundle.mockResolvedValue({
@@ -1354,3 +1370,6 @@ describe('DELETE /api/quotes/[id]', () => {
     expect(payload.error).toBe('Only draft quotes can be deleted.');
   });
 });
+
+vi.mock('@/lib/server/enquiry-checks', () => ({pendingQuoteReview: vi.fn().mockResolvedValue(null)}));
+vi.mock('@/lib/server/job-finance-db', () => ({ withFinanceDb: (fn: (db: unknown) => unknown) => fn({}) }));

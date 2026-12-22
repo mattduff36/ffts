@@ -2,7 +2,7 @@
 import { PanelLoader } from '@/components/ui/panel-loader';
 
 import { dailyDefaults } from '@/lib/workbooks/daily';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -226,6 +226,18 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
         [f.condition, ...(f.alternatives ?? [])].some((c) => c && local.has(c.fieldId))
     );
   });
+  const incomplete = useMemo(() => new Set(run.stage === 'survey' ?
+    prepareWorkbookPatch(run, draft, true).issues.map(issue => issue.sectionId) : []), [run, draft]);
+  const visibleIds = sections.map(value => value.id).join('|');
+  const previousIds = useRef(visibleIds);
+  const [added, setAdded] = useState('');
+  useEffect(() => {
+    const prior = previousIds.current.split('|');
+    previousIds.current = visibleIds;
+    if (previousIds.current === prior.join('|')) return;
+    setAdded(run.template.sections.filter(s => visibleIds.split('|').includes(s.id) && !prior.includes(s.id))
+      .map(s => s.title).join(', '));
+  }, [visibleIds, run.template.sections]);
   const index = Math.min(sectionIndex, Math.max(0, sections.length - 1));
   const section = sections[index];
   sectionId.current = section?.id ?? '';
@@ -429,6 +441,11 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
         <div ref={formRef} role="region" aria-label="Workbook worksheet" tabIndex={-1} className="space-y-4 outline-none">
           {run.stage === 'survey' && section ? (
             <>
+              <div className="space-y-1 text-sm">
+                <p aria-live="polite">{sections.filter(s => !incomplete.has(s.id)).length} of {sections.length} worksheets complete</p>
+                {added && !added.includes(section.title) && <p role="status" className="text-amber-200">Worksheet added · {added}</p>}
+                {!frozen && <p className="text-slate-300">{ownerId && 'Private drafts are visible only to you. '}Save to workbook shares your answers with authorised colleagues. Submit survey locks your answers.</p>}
+              </div>
               <div className="grid min-w-0 gap-1 sm:max-w-md">
                 <label className="text-sm font-medium" htmlFor={sectionSelect}>
                   Survey worksheet
@@ -444,7 +461,7 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
                 >
                   {sections.map((s, i) => (
                     <option key={s.id} value={s.id}>
-                      {i + 1}. {s.title}{issues.some((issue) => issue.sectionId === s.id) ? ` (${issues.filter((issue) => issue.sectionId === s.id).length} errors)` : ''}
+                      {i + 1}. {s.title}{!incomplete.has(s.id) && ' ✓'}{issues.some((issue) => issue.sectionId === s.id) ? ` (${issues.filter((issue) => issue.sectionId === s.id).length} errors)` : ''}
                     </option>
                   ))}
                 </select>
@@ -466,7 +483,7 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
                     >
                       {section.repeatable && (
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-base font-semibold">Entry {rowIndex + 1}</h3>
+                          <h3 className="text-base font-semibold">{String(row['item-description'] || row['risk'] || `Entry ${rowIndex + 1}`)}</h3>
                           {!frozen &&
                             (deleteId === rowId ? (
                               <div className="flex flex-wrap gap-1">
@@ -508,7 +525,13 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
                             ))}
                         </div>
                       )}
-                      {fields.map((field) => (
+                      {fields.map((field) => {
+                        const heading = section.id === 'site-assessment' ? ({
+                          'nearest-ae': 'Welfare and access', height: 'Working method and access equipment',
+                          'site-risks': 'Risks, permissions and wildlife',
+                        } as Record<string, string>)[field.id] : undefined;
+                        return <div key={field.id} className="space-y-2">
+                        {heading && <h4 className="border-b border-slate-600 pb-2 font-semibold">{heading}</h4>}
                         <FieldInput
                           key={field.id}
                           field={field}
@@ -522,7 +545,8 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
                             );
                           }}
                         />
-                      ))}
+                        </div>;
+                      })}
                     </div></ValidationScope>
                   );
                 })}
@@ -588,7 +612,7 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
         </div>}
         <div className="sticky bottom-0 z-10 flex flex-col items-stretch justify-between gap-2 sm:flex-row sm:items-center sm:gap-3 rounded-lg border border-slate-700 bg-slate-900 p-3 shadow">
           <span role="status" aria-live="polite" className="text-sm text-slate-300">
-            {frozen ? 'Read only' : privateDraft.phase === 'saving' ? 'Saving private draft…' :
+            {frozen ? 'Read only' : saving ? 'Saving workbook…' : privateDraft.phase === 'saving' ? 'Saving private draft…' :
               privateDraft.phase === 'error' ? 'Private draft not saved. Retry before leaving.' :
                 dirty && privateDraft.phase === 'discarded' ? 'Private copy discarded. Current edits are not saved.' :
                 dirty && !ownerId ? 'Unsaved changes. Save before leaving.' :
@@ -597,7 +621,7 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
           </span>
           {!frozen && (
             <div className="flex flex-wrap justify-end gap-2">
-              <Button
+              {ownerId && <Button
                 type="button"
                 variant="outline"
                 className="min-h-11"
@@ -605,7 +629,7 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
                 onClick={() => void privateDraft.save().catch(() => undefined)}
               >
                 Save private draft
-              </Button>
+              </Button>}
               <Button
                 type="button"
                 variant="outline"

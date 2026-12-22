@@ -2,6 +2,7 @@ import { WorkbookRequestError } from '@/components/workbooks/Library';
 import type { Change } from '@/lib/enquiries';
 
 export type Save = (input: Change, file?: File) => Promise<void>;
+export const isConflict = (error: unknown) => error instanceof WorkbookRequestError && error.status === 409;
 
 async function result<T>(response: Response): Promise<T> {
   const data = await response.json();

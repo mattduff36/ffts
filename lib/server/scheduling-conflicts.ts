@@ -22,6 +22,7 @@ interface JobRelation {
 }
 
 interface VisitRelation {
+  enquiry_released_at?: string | null;
   id?: string;
   starts_at?: string;
   ends_at?: string;
@@ -70,7 +71,7 @@ export async function detectEmployeeConflicts(
   const [assignmentResult, absenceResult, shiftResult] = await Promise.all([
     admin
       .from('schedule_employee_assignments')
-      .select('id, job_id, visit_id, job:schedule_jobs(job_reference), visit:schedule_visits(id, starts_at, ends_at, status)')
+      .select('id, job_id, visit_id, job:schedule_jobs(job_reference), visit:schedule_visits(id, starts_at, ends_at, status, enquiry_released_at)')
       .eq('profile_id', input.profileId)
       .eq('work_date', input.workDate),
     admin
@@ -103,13 +104,14 @@ export async function detectEmployeeConflicts(
     const visit = pickRelation(row.visit as VisitRelation | VisitRelation[] | null);
     if (input.visit && row.visit_id === input.visit.id) continue;
     if (visit?.status === 'cancelled') continue;
+    if (visit?.enquiry_released_at && visit.starts_at && Date.parse(visit.enquiry_released_at) <= Date.parse(visit.starts_at)) continue;
     if (
       input.visit
       && visit?.starts_at
       && visit.ends_at
       && !scheduleVisitIntervalsOverlap(input.visit, {
         starts_at: visit.starts_at,
-        ends_at: visit.ends_at,
+        ends_at: visit.ends_at, enquiry_released_at: visit.enquiry_released_at,
       })
     ) {
       continue;
@@ -171,7 +173,7 @@ export async function detectPlantConflicts(
   const [assignmentResult, plantResult, unavailabilityResult] = await Promise.all([
     admin
       .from('schedule_plant_assignments')
-      .select('id, job_id, visit_id, job:schedule_jobs(job_reference), visit:schedule_visits(id, starts_at, ends_at, status)')
+      .select('id, job_id, visit_id, job:schedule_jobs(job_reference), visit:schedule_visits(id, starts_at, ends_at, status, enquiry_released_at)')
       .eq('plant_id', input.plantId)
       .eq('work_date', input.workDate),
     admin
@@ -197,13 +199,14 @@ export async function detectPlantConflicts(
     const visit = pickRelation(row.visit as VisitRelation | VisitRelation[] | null);
     if (input.visit && row.visit_id === input.visit.id) continue;
     if (visit?.status === 'cancelled') continue;
+    if (visit?.enquiry_released_at && visit.starts_at && Date.parse(visit.enquiry_released_at) <= Date.parse(visit.starts_at)) continue;
     if (
       input.visit
       && visit?.starts_at
       && visit.ends_at
       && !scheduleVisitIntervalsOverlap(input.visit, {
         starts_at: visit.starts_at,
-        ends_at: visit.ends_at,
+        ends_at: visit.ends_at, enquiry_released_at: visit.enquiry_released_at,
       })
     ) {
       continue;

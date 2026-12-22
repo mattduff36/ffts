@@ -111,6 +111,10 @@ function assignmentRowsOverlap(
 ): boolean {
   const firstVisitId = typeof first.visit_id === 'string' ? first.visit_id : null;
   const secondVisitId = typeof second.visit_id === 'string' ? second.visit_id : null;
+  for (const id of [firstVisitId, secondVisitId]) {
+    const visit = id && visits.get(id);
+    if (visit && visit.enquiry_released_at && Date.parse(visit.enquiry_released_at) <= Date.parse(visit.starts_at)) return false;
+  }
   if (!firstVisitId || !secondVisitId) return true;
   const firstVisit = visits.get(firstVisitId);
   const secondVisit = visits.get(secondVisitId);

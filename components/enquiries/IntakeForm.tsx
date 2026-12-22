@@ -32,6 +32,25 @@ function Picker({ label, choices, id, select, create }: {
   </div>;
 }
 
+function SourceChoice({ label, choices, value, change }: {
+  label: string; choices: string[]; value: string; change: (value: string) => void;
+}) {
+  const [other, setOther] = useState(Boolean(value && !choices.includes(value)));
+  return <div>
+    <label>{label}<select required className={control} value={other ? 'Other' : value || ''}
+      onChange={event => {
+        const custom = event.target.value === 'Other';
+        setOther(custom);
+        change(custom ? '' : event.target.value);
+      }}>
+      <option value="">Select {label.toLowerCase()}</option>
+      {[...choices, 'Other'].map(option => <option key={option}>{option}</option>)}
+    </select></label>
+    {other && <label className="mt-2 block">Other {label.toLowerCase()}
+      <Input required maxLength={250} value={value} onChange={event => change(event.target.value)} /></label>}
+  </div>;
+}
+
 export function IntakeForm({ item, user, book, save, back, busy }: {
   item?: Enquiry; user: string; book: boolean; save: Save; back: () => void; busy: boolean;
 }) {
@@ -42,13 +61,24 @@ export function IntakeForm({ item, user, book, save, back, busy }: {
   const [dialog, setDialog] = useState<'customer' | 'site'>();
   const [required, setRequired] = useState(item?.required ?? []);
   const [person, setPerson] = useState(item?.people[0] ?? '');
-  const { register, handleSubmit } = useForm<Intake>({ defaultValues: item?.intake ?? {
-    received: getScheduleVisitDate(new Date()), channel: 'Phone', expected: '', notes: '',
+  const { register, handleSubmit, watch, getValues, setValue } = useForm<Intake>({ defaultValues: item?.intake ?? {
+    received: getScheduleVisitDate(new Date()), channel: 'Phone', referral: '', expected: '', notes: '',
   } });
   const data = directory.data;
   if (directory.error) return <div role="alert">{directory.error.message} <Button onClick={() => directory.refetch()}>Retry</Button>
     <Button onClick={back}>Cancel</Button></div>;
   if (!data) return <p role="status">Loading people and sites…</p>;
+  function chooseCustomer(id: string, choices = data?.customers) {
+    if (id === customer) return;
+    const next = choices?.find(c => c.id === id);
+    const previous = data?.customers.find(c => c.id === customer);
+    const current = getValues('contact');
+    if (!current || current === previous?.contact) {
+      setValue('contact', next?.contact && next.contact.length <= 250 ? next.contact : '');
+    }
+    setCustomer(id);
+    setSite(next?.sites.length === 1 ? next.sites[0].id : '');
+  }
   const templates = [...data.templates];
   for (const survey of item?.surveys ?? []) if (!templates.some(t => t.id === survey.template))
     templates.push({ id: survey.template, name: `${survey.name} (existing survey)` });
@@ -69,6 +99,7 @@ export function IntakeForm({ item, user, book, save, back, busy }: {
       end: String(values.get('end')), assignee: person });
   }}><fieldset disabled={busy} className="space-y-4">
     <legend className="text-lg font-semibold">{item.reference} · Quoting visit</legend>
+    <p><span className="text-red-400">*</span> Required field</p>
     <p>{item.customer} · {item.site}</p>
     {item.job_id && <p>Rebooking replaces this booking and its assigned employee.</p>}
     {personField}
@@ -89,17 +120,20 @@ export function IntakeForm({ item, user, book, save, back, busy }: {
     <form onSubmit={handleSubmit(submit)}>
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         <legend className="text-lg font-semibold">{item ? `Edit ${item.reference}` : 'New enquiry'}</legend>
+        <p><span className="text-red-400">*</span> Required field</p>
         {item ? <p>{item.customer} · {item.site}</p> : <div className="grid gap-4 sm:grid-cols-2">
-          <Picker label="Customer" choices={data.customers} id={customer} select={id => { setCustomer(id); setSite(''); }} create={() => setDialog('customer')} />
+          <Picker label="Customer" choices={data.customers} id={customer} select={chooseCustomer} create={() => setDialog('customer')} />
           {customer && <Picker key={customer} label="Site" choices={data.customers.find(c => c.id === customer)?.sites ?? []}
             id={site} select={setSite} create={() => setDialog('site')} />}
         </div>}
         <div className="grid gap-4 sm:grid-cols-2">
-          <label>Channel<Input {...register('channel')} required maxLength={250} placeholder="Phone, walk-in, email…" /></label>
+          <SourceChoice label="Channel" choices={['Phone', 'Email', 'Walk-in', 'Website', 'Social media']}
+            value={watch('channel')} change={v => setValue('channel', v, { shouldDirty: true })} />
           <label>Contact name and details<Input {...register('contact')} required maxLength={250} /></label>
           <label>Enquiry date<Input type="date" required {...register('received')} /></label>
           <label>Expected date (optional)<Input type="date" {...register('expected')} /></label>
-          <label>Referral source<Input {...register('referral')} required maxLength={250} placeholder="How did they hear about us?" /></label>
+          <SourceChoice label="Referral source" choices={['Recommendation', 'Returning customer', 'Web search', 'Social media', 'Advertising', 'Unknown']}
+            value={watch('referral')} change={v => setValue('referral', v, { shouldDirty: true })} />
           {!item?.job_id && personField}
         </div>
         <label className="block">Request<Textarea required maxLength={8000} {...register('request')} /></label>
@@ -119,8 +153,8 @@ export function IntakeForm({ item, user, book, save, back, busy }: {
       const response = await fetch('/api/customers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
       const payload = await response.json();
       if (!response.ok || !payload.customer?.id) throw new Error(payload.error || 'Could not create customer.');
-      setCustomer(payload.customer.id); setSite(''); setDialog(undefined);
-      await directory.refetch();
+      const result = await directory.refetch();
+      chooseCustomer(payload.customer.id, result.data?.customers); setDialog(undefined);
     }} />}
     {dialog === 'site' && <CustomerSiteFormDialog open customerId={customer} onClose={() => setDialog(undefined)}
       onCreated={created => { setSite(created.id); setDialog(undefined); void directory.refetch(); }} />}

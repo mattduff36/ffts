@@ -267,7 +267,7 @@ export function CustomerFormDialog({ open, onClose, onSubmit, customer }: Custom
             {/* Company Details */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="company_name">Company Name *</Label>
+                <Label htmlFor="company_name">Customer / Company Name *</Label>
                 <Input
                   id="company_name"
                   required

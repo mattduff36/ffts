@@ -1,3 +1,4 @@
+import { capacityEnd } from '@/lib/utils/scheduling';
 import { parseISO } from 'date-fns';
 import {
   formatScheduleVisitTime,
@@ -133,11 +134,12 @@ function getBookingIntervals(
     if (
       !visit
       || visit.status === 'cancelled'
+      || capacityEnd(visit) === visit.starts_at
       || getScheduleVisitDate(visit.starts_at) !== workDate
     ) return [];
 
     const visitStart = getVisitMinutes(visit.starts_at);
-    const visitEnd = getVisitMinutes(visit.ends_at);
+    const visitEnd = getVisitMinutes(capacityEnd(visit));
     return windows.flatMap((window) => {
       const start = Math.max(visitStart, window.start);
       const end = Math.min(visitEnd, window.end);

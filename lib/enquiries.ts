@@ -3,10 +3,13 @@ import type { WorkbookRun } from '@/lib/workbooks/model';
 
 export const statuses = ['New', 'Assigned', 'Scheduled', 'In progress', 'On hold', 'Cancelled', 'Complete'] as const;
 export type Status = typeof statuses[number];
+export const queueFilters = ['All', 'Completed', 'New', 'Assigned', 'Scheduled', 'In progress', 'Awaiting quote', 'Quoted', 'On hold', 'Cancelled'] as const;
+export const queueFilterSchema = z.enum(queueFilters);
+export type QueueFilter = typeof queueFilters[number];
 export const closed = (status: Status) => status === 'Cancelled' || status === 'Complete';
 export const active = (status: Status) => !closed(status) && status !== 'On hold';
 export const canRead = (actor: { id: string; manager: boolean }, row: { status: Status; people: string[] }) =>
-  actor.manager || (active(row.status) && row.people.includes(actor.id));
+  actor.manager || ((active(row.status) || row.status === 'Complete') && row.people.includes(actor.id));
 
 const text = z.string().trim().min(1).max(250);
 export const intakeSchema = z.object({
@@ -24,33 +27,42 @@ export const changeSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('open'), template: text }),
   z.object({ action: z.literal('survey'), run: z.uuid(), revision: z.int().positive(),
     submit: z.boolean(), answers: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) }),
+  z.object({ action: z.literal('review') }),
   z.object({ action: z.literal('link'), quote: z.uuid() }),
   z.object({ action: z.literal('file'), name: text }),
 ]);
 export type Change = z.infer<typeof changeSchema>;
 export type Intake = z.infer<typeof intakeSchema>;
+export type QuoteLink = {
+  quote_reference: string; base_quote_reference: string; status: string | null; commercial_status: 'open' | 'closed';
+};
+export type QuoteCandidate = QuoteLink & {
+  id: string; title: string; total: number | null; quote_date: string;
+};
 export type Card = {
   id: string; reference: string; customer: string; site: string; status: Status;
   received: string; request: string; contact: string; owners: string[];
+  linked?: boolean; quote?: QuoteLink;
 };
 export type Choice = { id: string; name: string };
 export type Survey = Choice & { template: string; submitted: boolean; version: number };
 export type Enquiry = Card & {
   token: string; intake: Intake; customer_id: string; site_id: string; address: string;
   job_id: string | null; people: string[]; required: string[]; linked: boolean;
-  starts_at: string | null; ends_at: string | null; completed_at: string | null;
+  starts_at: string | null; ends_at: string | null; completed_at: string | null; completed_by_name: string | null;
+  review?: { checks: string[]; reviewed: boolean; reviewer?: { name: string; date: string } };
   files: Choice[]; surveys: Survey[];
 };
 export type Details = { item: Enquiry; manager: boolean; templates: Choice[]; run?: WorkbookRun; readOnly?: boolean };
 export type Directory = {
-  employees: Choice[]; customers: Array<Choice & { sites: Choice[] }>; templates: Choice[];
+  employees: Choice[]; customers: Array<Choice & { sites: Choice[]; contact?: string }>; templates: Choice[];
 };
 export function missingSurveys(required: string[], surveys: Pick<Survey, 'template' | 'submitted'>[]) {
   return required.filter(id => !surveys.some(s => s.template === id && s.submitted));
 }
 export function allowedChange(manager: boolean, status: Status, action: Change['action']) {
   if (action === 'create') return false;
-  if (action === 'link') return manager && status === 'Complete';
+  if (action === 'link' || action === 'review') return manager && status === 'Complete';
   if (closed(status)) return false;
   if (action === 'resume') return manager && status === 'On hold';
   if (action === 'cancel' || action === 'edit') return manager;

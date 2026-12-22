@@ -1,5 +1,6 @@
 'use client';
 
+import { RequiredMark } from '@/components/ui/label';
 import { useId, useRef } from 'react';
 import { CheckCircle2, Circle, CircleDot, XCircle } from 'lucide-react';
 import { textValue } from '@/lib/workbooks/validation';
@@ -33,7 +34,7 @@ function Choices({ label, value, options, onChange, disabled, outcomes }: Props)
     <div className="min-w-0 space-y-2">
       <div className="flex min-w-0 items-center justify-between gap-2">
         <label id={id + '-label'} htmlFor={compact ? undefined : id}
-          className="min-w-0 text-[14px] font-medium leading-snug text-slate-100 [overflow-wrap:anywhere]">{label}</label>
+          className="min-w-0 text-[14px] font-medium leading-snug text-slate-100 [overflow-wrap:anywhere]">{label}{label.endsWith(' (required)') && <RequiredMark />}</label>
         <button type="button" disabled={disabled || !selected} onClick={clear}
           aria-label={'Clear answer: ' + label}
           className="min-h-[44px] min-w-[44px] shrink-0 rounded-md px-2 text-[12px] text-slate-300 underline underline-offset-2 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-yellow disabled:cursor-not-allowed disabled:opacity-40">
@@ -41,7 +42,7 @@ function Choices({ label, value, options, onChange, disabled, outcomes }: Props)
         </button>
       </div>
       {compact ? <>
-        <fieldset role="radiogroup" aria-labelledby={id + '-label'} disabled={disabled}
+        <fieldset role="radiogroup" aria-required={label.endsWith(' (required)')} aria-labelledby={id + '-label'} disabled={disabled}
           className={'grid min-w-0 gap-2 ' + (items.length === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
           {items.map((item, index) => {
             const checked = selected === item.value;

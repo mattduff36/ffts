@@ -169,14 +169,18 @@ export function formatScheduleVisitTime(value: string | Date): string {
   return scheduleTimeFormatter.format(date);
 }
 
-export function scheduleVisitIntervalsOverlap(
-  first: { starts_at: string; ends_at: string },
-  second: { starts_at: string; ends_at: string }
-): boolean {
-  return (
-    new Date(first.starts_at).getTime() < new Date(second.ends_at).getTime()
-    && new Date(second.starts_at).getTime() < new Date(first.ends_at).getTime()
-  );
+type CapacityVisit = { starts_at: string; ends_at: string; enquiry_released_at?: string | null };
+
+/** Calendar cards keep their booked bounds. Capacity ends at early completion. */
+export function capacityEnd(visit: CapacityVisit): string {
+  const released = visit.enquiry_released_at;
+  if (!released || Date.parse(released) >= Date.parse(visit.ends_at)) return visit.ends_at;
+  return Date.parse(released) <= Date.parse(visit.starts_at) ? visit.starts_at : released;
+}
+
+export function scheduleVisitIntervalsOverlap(first: CapacityVisit, second: CapacityVisit): boolean {
+  return Math.max(Date.parse(first.starts_at), Date.parse(second.starts_at))
+    < Math.min(Date.parse(capacityEnd(first)), Date.parse(capacityEnd(second)));
 }
 
 function readScheduleLondonParts(ms: number): {

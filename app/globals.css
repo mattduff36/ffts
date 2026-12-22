@@ -1116,3 +1116,14 @@ input[type="number"] {
     text-align: left;
   }
 }
+
+
+/* Required native controls with wrapping labels or a neighbouring label. */
+label:has(> :required, > [aria-required="true"]):not(:has(.required-mark, .text-red-500, .text-red-400))::before,
+label:has(+ :required, + [aria-required="true"]):not(:has(.required-mark, .text-red-500, .text-red-400))::after {
+  content: " * ";
+  white-space: pre;
+  color: var(--required-ink, #dc2626);
+  font-weight: 700;
+}
+.dark label::before, .dark label::after { --required-ink: #f87171; }

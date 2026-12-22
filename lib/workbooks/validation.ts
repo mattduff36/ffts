@@ -203,7 +203,11 @@ function surveyAnswers(
           (f.type === 'statement' && answer === false)
         ) {
           if (advance && f.required) report(label + ' is required.', f.id);
-        } else if (!validField(f, answer)) report(label + ' contains an invalid value.', f.id);
+        } else if (f.id === 'enquiry-crew' && (!Number.isSafeInteger(answer) || Number(answer) < 1))
+          report('Enter a whole crew size of at least one.', f.id);
+        else if (f.id === 'enquiry-hours' && !(Number(answer) > 0))
+          report('Estimated hours must be greater than zero.', f.id);
+        else if (!validField(f, answer)) report(label + ' contains an invalid value.', f.id);
         else if (advance && f.required && !present(answer)) report(label + ' is required.', f.id);
       }
       if (!section.repeatable) Object.assign(inherited, value);

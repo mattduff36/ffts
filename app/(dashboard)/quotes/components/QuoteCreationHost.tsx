@@ -10,6 +10,8 @@ import { createQuoteWithAttachments, markQuoteAsSent } from '../quote-creation-c
 
 interface QuoteCreationHostProps {
   initialCustomerId?: string;
+  initialSiteId?: string;
+  enquiryContext?: React.ReactNode;
   open: boolean;
   onClose: () => void;
   onCreated: (quote: Quote) => void | Promise<void>;
@@ -17,7 +19,9 @@ interface QuoteCreationHostProps {
 
 type QuoteFormProps = ComponentProps<typeof QuoteFormDialog>;
 
-export function QuoteCreationHost({ open, onClose, onCreated, initialCustomerId }: QuoteCreationHostProps) {
+export function QuoteCreationHost({ open, onClose, onCreated, initialCustomerId, initialSiteId, enquiryContext }: QuoteCreationHostProps) {
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [customers, setCustomers] = useState<QuoteFormProps['customers']>([]);
   const [managerOptions, setManagerOptions] = useState<QuoteFormProps['managerOptions']>([]);
   const [approvers, setApprovers] = useState<QuoteFormProps['approvers']>([]);
@@ -27,16 +31,26 @@ export function QuoteCreationHost({ open, onClose, onCreated, initialCustomerId 
 
   useEffect(() => {
     if (!open) return;
+    let current = true;
+    setLoadError(false);
     void fetch('/api/quotes/metadata?include_customers=true')
       .then(async (response) => {
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || 'Unable to load Quote metadata.');
+        if (!current) return;
+        if (initialSiteId && !payload.customers?.some((c: { id: string }) => c.id === initialCustomerId))
+          throw new Error('The enquiry customer is unavailable.');
         setCustomers(payload.customers || []);
         setManagerOptions(payload.managerOptions || []);
         setApprovers(payload.approvers || []);
       })
-      .catch((error) => toast.error(error instanceof Error ? error.message : 'Unable to load Quote metadata.'));
-  }, [open]);
+      .catch((error) => {
+        if (!current) return;
+        setLoadError(true);
+        toast.error(error instanceof Error ? error.message : 'Unable to load Quote metadata.');
+      });
+    return () => { current = false; };
+  }, [open, attempt, initialSiteId, initialCustomerId]);
 
   async function handleSubmit(data: QuoteFormData, _isEdit: boolean, intent: QuoteFormSubmitIntent = 'save') {
     if (submittingRef.current) return;
@@ -73,6 +87,9 @@ export function QuoteCreationHost({ open, onClose, onCreated, initialCustomerId 
 
     <QuoteFormDialog
       initialCustomerId={initialCustomerId}
+      initialSiteId={initialSiteId}
+      enquiryContext={initialSiteId && loadError ? <p role="alert">Could not load customer details. <button type="button"
+        className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button></p> : enquiryContext}
       open
       onClose={onClose}
       onSubmit={handleSubmit}

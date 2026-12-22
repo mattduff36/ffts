@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { AppPageHeader, AppPageShell } from '@/components/layout/AppPageShell';
+import { EnquiryLink } from '@/components/enquiries/EnquiryLink';
 import { BackButton } from '@/components/ui/back-button';
 import { getQuoteStatusConfig } from '../../types';
 import { formatQuoteVisit } from '../../overview-types';
@@ -526,6 +527,7 @@ export default function QuoteOverviewDetailPage() {
             <CardContent className="grid gap-3 p-4 pt-0 md:grid-cols-2">
               <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/50 p-3">
                 <h3 className="font-semibold text-white">Quote</h3>
+                {quote && !schedulingPermissionLoading && canAccessScheduling && <EnquiryLink quote={quote.id} />}
                 {quote ? (
                   <dl className="space-y-1.5 text-sm">
                     {item.scheduling && <div><dt className="text-slate-500">Scheduling</dt><dd className="text-slate-200">{item.scheduling.stage}{item.scheduling.visit_at && ` · ${formatQuoteVisit(item.scheduling.visit_at)}`}</dd></div>}

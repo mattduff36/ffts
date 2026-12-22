@@ -14,11 +14,12 @@ import { schedulingControlStyles as styles } from '@/app/(dashboard)/scheduling/
 import { useAuth } from '@/lib/hooks/useAuth';
 import { notifySchedulingPanelSaved } from '@/lib/client/scheduling-panel-events';
 import { formatScheduleVisitTime, getScheduleVisitDate, getSchedulingWeek } from '@/lib/utils/scheduling';
-import { active, closed, missingSurveys, type Card, type Details, type Enquiry } from '@/lib/enquiries';
+import { active, closed, missingSurveys, queueFilters, type Card, type Details, type Enquiry, type QueueFilter } from '@/lib/enquiries';
 import type { WorkbookRun } from '@/lib/workbooks/model';
-import { read, write, type Save } from './client';
-import { IntakeForm } from './IntakeForm';
-import { Handover } from './Handover';
+import { isConflict, read, write, type Save } from './client';
+import { control, IntakeForm } from './IntakeForm';
+import { SurveyReport, SurveySummary } from './SurveySummary';
+import { Handover, QuoteOverviewLink } from './Handover';
 
 const display = (day: string) => day.split('-').reverse().join('/');
 const box = 'min-w-0 space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4';
@@ -26,7 +27,7 @@ type Listing = { manager: boolean; cards: Card[]; more: boolean };
 type View = 'list' | 'detail' | 'new' | 'book' | 'edit';
 
 export default function Enquiries({ panel = false }: { panel?: boolean }) {
-  const { user } = useAuth();
+  const { user, isAdmin, isManager } = useAuth();
   const params = useSearchParams();
   const initial = panel ? '' : params.get('id') || '';
   const quote = panel ? '' : params.get('quote') || '';
@@ -34,8 +35,10 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
   const [view, setView] = useState<View>(initial ? 'detail' : 'list');
   const [runId, setRunId] = useState('');
   const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<QueueFilter>('All');
   const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [generation, setGeneration] = useState(0);
   const heading = useRef<HTMLDivElement>(null);
@@ -44,8 +47,8 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
   const client = useQueryClient();
   const userId = user?.id ?? '';
   const list = useQuery({
-    queryKey: ['enquiries', userId, q, offset, quote, generation],
-    queryFn: () => read<Listing>(new URLSearchParams({ q, offset: String(offset), ...(quote ? { quote } : {}) }).toString()),
+    queryKey: ['enquiries', userId, q, filter, offset, quote, generation, view === 'list'],
+    queryFn: () => read<Listing>(new URLSearchParams({ q, filter, offset: String(offset), ...(quote ? { quote } : {}) }).toString()),
     enabled: !!userId && view === 'list', gcTime: 0, retry: false,
   });
   const detail = useQuery({
@@ -57,7 +60,7 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
   const data = detail.data;
   const item = data?.item;
   function show(next: View, target = id, run = '') {
-    setError(''); setView(next); setId(target); setRunId(run);
+    setError(''); setNotice(''); setView(next); setId(target); setRunId(run);
     if (!panel) {
       const url = new URL(window.location.href);
       if (next === 'list' || next === 'new') url.searchParams.delete('id');
@@ -89,12 +92,14 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
         }
       }
       if (input.action === 'complete' && !data?.manager) {
-        toast.success('Enquiry complete.'); show('list', '');
+        show('list', ''); setFilter('All'); setOffset(0);
+        setNotice(`${item?.reference} complete. The office can now prepare a quote. Find submitted surveys under Completed.`);
       } else if (input.action === 'survey' && !input.submit) {
         await detail.refetch({ throwOnError: true });
         return;
       } else {
         show('detail');
+        if (input.action === 'survey') setNotice('Survey submitted. Check all required surveys before choosing Complete enquiry.');
         if (input.action === 'open') {
           const fresh = await detail.refetch({ throwOnError: true });
           setRunId(fresh.data?.item.surveys.find(s => s.template === input.template)?.id ?? '');
@@ -104,6 +109,10 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
       setGeneration(v => v + 1);
     } catch (e) {
       if (input.action === 'survey') throw e;
+      if (input.action === 'link' && isConflict(e)) {
+        retry.current = null;
+        setGeneration(v => v + 1);
+      }
       const message = e instanceof Error ? e.message : 'Could not save. Please retry.';
       setError(message);
       toast.error(message);
@@ -118,11 +127,21 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
   };
   return <div className="space-y-4 break-words text-slate-100" ref={heading} tabIndex={-1}>
     {error && <p role="alert" className="text-red-300">{error}</p>}
-    {busy && <p role="status">Saving…</p>}
+    {busy && !run && <p role="status">Saving…</p>}
+    {notice && !run && <div role="status" className="rounded-md border border-emerald-600 p-3">{notice}
+      <button type="button" className="ml-3 underline" onClick={() => setNotice('')}>Dismiss</button></div>}
     {view === 'list' && <div className="flex flex-wrap items-center gap-2">
       <Input className="min-w-40 flex-1" type="search" aria-label="Search enquiries" value={q}
         placeholder="Reference, customer, site, contact or status" onChange={e => { setQ(e.target.value); setOffset(0); }} />
-      {q && <Button className={styles.ghost} onClick={() => { setQ(''); setOffset(0); }}>Clear</Button>}
+      {list.data && !list.data.manager && <Button className={styles.outline} onClick={() => {
+        setFilter(filter === 'Completed' ? 'All' : 'Completed'); setOffset(0);
+      }}>{filter === 'Completed' ? 'Show active enquiries' : 'Completed'}</Button>}
+      {(list.data?.manager ?? (isAdmin || isManager)) && !quote && <label className="flex items-center gap-2">Queue
+        <select className={control} value={filter} onChange={e => { setFilter(e.target.value as QueueFilter); setOffset(0); }}>
+          {queueFilters.map(name => <option key={name}>{name}</option>)}
+        </select>
+      </label>}
+      {(q || filter !== 'All') && <Button className={styles.ghost} onClick={() => { setQ(''); setFilter('All'); setOffset(0); }}>Clear</Button>}
       {list.data?.manager && !quote && <Button className={styles.primary} onClick={() => show('new', crypto.randomUUID())}>New enquiry</Button>}
       {quote && <a className="underline" href="/enquiries">All enquiries</a>}
     </div>}
@@ -130,15 +149,23 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
       <Button className={styles.outline} onClick={() => current.refetch()}>Retry</Button>
       {view !== 'list' && <Button className={styles.ghost} onClick={() => show('list', '')}>All enquiries</Button>}
     </div> : view === 'list' ? !list.data ? <PanelLoader message="Loading enquiries…" /> : <>
-      {!list.data.cards.length && <p>No matching enquiries.</p>}
-      {list.data.cards.map(card => <button key={card.id} className={`${box} block w-full text-left hover:border-emerald-300 focus-visible:ring-2`}
-        onClick={() => show('detail', card.id)}>
-        <span className="flex flex-wrap items-center gap-2"><strong>{card.reference}</strong>
-          <span className="rounded border border-slate-500 px-2 text-sm">{card.status}</span>{display(card.received)}</span>
-        <span className="block">{card.customer} · {card.site}</span>
-        <span className="block text-sm text-slate-300">{card.contact} · {card.owners.join(', ') || 'Unassigned'}</span>
-        <span className="line-clamp-2">{card.request}</span>
-      </button>)}
+      {!list.data.cards.length && <p role="status">{offset ? 'No more enquiries. Go back to the previous page.' :
+        filter === 'Completed' && !q ? 'No completed enquiries yet.' : filter === 'Awaiting quote' && !q ? 'No enquiries awaiting a quote.' :
+        q || filter !== 'All' || quote ? 'No matching enquiries.' :
+        list.data.manager ? 'No enquiries yet. Select New enquiry to record a request.' : 'No active enquiries assigned to you.'}</p>}
+      {list.data.cards.map(card => <article key={card.id} className={`${box} hover:border-emerald-300`}>
+        <button className="block w-full text-left focus-visible:ring-2" onClick={() => show('detail', card.id)}>
+          <span className="flex flex-wrap items-center gap-2"><strong>{card.reference}</strong>
+            <span className="rounded border border-slate-500 px-2 text-sm">{card.status}</span>{display(card.received)}</span>
+          <span className="block">{card.customer} · {card.site}</span>
+          <span className="block text-sm text-slate-300">{card.contact} · {card.owners.join(', ') || 'Unassigned'}</span>
+          <span className="line-clamp-2">{card.request}</span>
+        </button>
+        {list.data.manager && card.status === 'Complete' && <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="rounded border border-slate-500 px-2">{card.linked ? 'Quoted' : 'Awaiting quote'}</span>
+          {card.quote && <QuoteOverviewLink quote={card.quote} />}
+        </div>}
+      </article>)}
       {!!offset && <Button className={styles.outline} onClick={() => setOffset(offset - 30)}>Previous</Button>}
       {list.data.more && <Button className={styles.outline} onClick={() => setOffset(offset + 30)}>Next</Button>}
     </> : view === 'new' || (view !== 'detail' && item) ?
@@ -146,8 +173,9 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
       : !data || !item ? <PanelLoader message="Opening enquiry…" /> : run ? <>
         <Button className={styles.outline} disabled={busy} onClick={() => requestWorkbookNavigation(back)}>Back to {item.reference}</Button>
         <h2 className="text-lg font-semibold">{run.template.name}{data.readOnly && ' · Read only'}</h2>
-        <Fieldwork run={run} readOnly={data.readOnly} canSetJobResult={false}
-          onSave={surveySave(false)} onAdvance={surveySave(true)} onStop={surveySave(false)} />
+        <p className="text-sm">{item.reference} · {item.customer} · {item.site} · {item.address}</p>
+        {data.readOnly ? <SurveyReport run={run} /> : <Fieldwork run={run} readOnly={data.readOnly} canSetJobResult={false}
+          onSave={surveySave(false)} onAdvance={surveySave(true)} onStop={surveySave(false)} />}
       </> : <fieldset disabled={busy} className="min-w-0 space-y-4">
         <div className="flex flex-wrap gap-2">
           <Button className={styles.outline} onClick={() => show('list', '')}>Back to enquiries</Button>
@@ -155,6 +183,13 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
           {data.manager && !closed(item.status) && <Button className={styles.outline} onClick={() => show('edit')}>Edit enquiry</Button>}
         </div>
         <Summary item={item} />
+        {data.manager && item.review?.checks.length ? <aside className="rounded-lg border border-amber-500 p-3">
+          <h3 className="font-semibold">Outstanding survey checks</h3>
+          <ul className="list-disc pl-5">{item.review.checks.map((check, i) => <li key={i}>{check}</li>)}</ul>
+          {item.review.reviewer ? <p>Reviewed for quotation by {item.review.reviewer.name} on {new Date(item.review.reviewer.date).toLocaleDateString('en-GB')}. Site checks remain outstanding.</p>
+            : <p>Office review required before sending or marking a linked quote as sent.</p>}
+        </aside> : null}
+        {data.manager && <SurveySummary item={item} />}
         {data.manager && active(item.status) && <Button className={styles.outline} onClick={() => show('book')}>
           {item.job_id ? 'Rebook' : 'Book'} quoting visit</Button>}
         <div className={box}>
@@ -165,7 +200,7 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
             const file = new FormData(e.currentTarget).get('file');
             if (file instanceof File) void save({ action: 'file', name: file.name }, file);
           }}>
-            <Input type="file" name="file" aria-label="Private file up to 4 MB" className="min-w-48 flex-1" required />
+            <label>Private file (up to 4 MB)<Input type="file" name="file" aria-label="Private file up to 4 MB" className="min-w-48 flex-1" required /></label>
             <Button className={styles.outline}>Attach file (4 MB max)</Button>
           </form>}
         </div>
@@ -181,7 +216,7 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
         </div>
         {!closed(item.status) && <Actions item={item} manager={data.manager} save={save} />}
         {data.manager && item.status === 'Complete' && <PanelAccess module="quotes">
-          <Handover item={item} save={save} />
+          <Handover item={item} save={save} refresh={() => setGeneration(v => v + 1)} />
         </PanelAccess>}
       </fieldset>}
   </div>;
@@ -196,6 +231,7 @@ function Summary({ item }: { item: Enquiry }) {
     <p className="whitespace-pre-wrap">{i.request}</p>
     {i.notes && <p className="whitespace-pre-wrap text-slate-300">Notes: {i.notes}</p>}
     <p>Assigned to: {item.owners.join(', ') || 'Unassigned'}</p>
+    {item.completed_at && <p>Completed by {item.completed_by_name || 'Unknown user'} · {display(getScheduleVisitDate(item.completed_at))} · {formatScheduleVisitTime(item.completed_at)}</p>}
     {item.starts_at && item.ends_at && <p>Quoting visit · {display(getScheduleVisitDate(item.starts_at))} · {formatScheduleVisitTime(item.starts_at)}–{formatScheduleVisitTime(item.ends_at)}</p>}
   </section>;
 }
@@ -204,7 +240,7 @@ function Actions({ item, manager, save }: { item: Enquiry; manager: boolean; sav
   const [confirm, setConfirm] = useState<'complete' | 'cancel'>();
   const missing = missingSurveys(item.required, item.surveys);
   if (confirm) return <div className={box}>
-    <p>{confirm === 'complete' ? 'Complete this enquiry? No further information can be added.' : 'Cancel this enquiry and release its booking?'}</p>
+    <p>{confirm === 'complete' ? 'Complete this enquiry and hand it to the office for quotation? You cannot add further information afterwards.' : 'Cancel this enquiry and release its booking?'}</p>
     <Button className={styles.outline} onClick={() => setConfirm(undefined)}>Go back</Button>
     <Button className={confirm === 'complete' ? styles.primary : styles.danger} onClick={() => save({ action: confirm })}>Confirm {confirm === 'complete' ? 'completion' : 'cancellation'}</Button>
   </div>;

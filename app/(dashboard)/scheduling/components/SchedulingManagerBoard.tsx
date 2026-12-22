@@ -347,6 +347,17 @@ interface WeeklyDayHeaderProps {
   onScheduleQuote: (quote: SchedulingQueueItem, date: string) => void;
 }
 
+function workDuration(minutes: number) {
+  const hours = Math.round(minutes / 60 * 100) / 100;
+  return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+}
+
+function quotingDuration(visit?: ScheduleVisit) {
+  if (!visit) return 'Quoting visit';
+  const minutes = Math.round((Date.parse(visit.ends_at) - Date.parse(visit.starts_at)) / 60000);
+  return minutes > 0 ? `Visit · ${workDuration(minutes)}` : 'Quoting visit';
+}
+
 function formatCapacityHours(minutes: number): string {
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
@@ -549,7 +560,7 @@ function DraggableQuoteCard({
   });
   const durationDays = quote.estimated_duration_days;
   const durationLabel = quote.kind === 'returned_visit' || (!durationDays && quote.estimated_duration_minutes)
-    ? `${Math.round((quote.estimated_duration_minutes || 0) / 60 * 100) / 100} hours`
+    ? workDuration(quote.estimated_duration_minutes || 0)
     : durationDays ? `${durationDays} ${durationDays === 1 ? 'day' : 'days'}` : 'No estimate';
   const { handleClick, resetDragState } = useDragSafeActivation(isDragging, onSelect);
 
@@ -659,14 +670,14 @@ function ScheduledJobActions({
             <MoreHorizontal className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64 [&_[role=menuitem]]:min-h-11 md:[&_[role=menuitem]]:min-h-8">
+        <DropdownMenuContent align="end" className="w-64 border-slate-600 bg-slate-950 text-slate-100 shadow-xl [&_[role=menuitem]]:min-h-11 md:[&_[role=menuitem]]:min-h-8">
           <DropdownMenuLabel className="space-y-1">
             <span className="block">{job.job_reference}{staffingBadge ? ` · ${staffingBadge.label}` : ''}</span>
             <span className="block break-words font-normal">{job.title}</span>
             <span className="block break-words text-xs font-normal">{job.site_address || 'No site'}</span>
             {job.estimated_duration_minutes ? (
               <span className="block text-xs font-normal">
-                Estimated {Math.round(job.estimated_duration_minutes / 60 * 10) / 10} hours
+                Estimated {workDuration(job.estimated_duration_minutes)}
               </span>
             ) : null}
             <span className="block text-xs font-normal">
@@ -679,7 +690,7 @@ function ScheduledJobActions({
           {!job.enquiry_id && <DropdownMenuItem onSelect={onWorkspace}><Search />Job, contacts & workbooks</DropdownMenuItem>}
           {job.enquiry_id ? <DropdownMenuItem asChild>
             <Link href={`/enquiries?id=${job.enquiry_id}`} target="_blank" rel="noopener noreferrer">
-              <ExternalLink /> Open or rebook quoting visit
+              <ExternalLink /> {visit?.status === 'completed' || job.status === 'completed' ? 'View completed enquiry' : 'Open or rebook quoting visit'}
             </Link>
           </DropdownMenuItem> : <>
           {visit ? (
@@ -748,11 +759,13 @@ interface AssignmentChipProps {
   onDelete: (assignment: ScheduleAssignment) => void;
   dragScope?: 'desktop' | 'mobile';
   dndInstanceId?: string;
+  historical?: boolean;
 }
 
 function AssignmentChip({
   assignment,
   onDelete,
+  historical,
   dragScope = 'desktop',
   dndInstanceId,
 }: AssignmentChipProps) {
@@ -761,6 +774,7 @@ function AssignmentChip({
       ? `${dragScope}:${dndInstanceId}:assignment:${assignment.resource_type}:${assignment.id}`
       : `${dragScope}:assignment:${assignment.resource_type}:${assignment.id}`,
     type: 'schedule-assignment',
+    disabled: historical,
     data: { assignment },
   });
   const fullLabel =
@@ -770,6 +784,7 @@ function AssignmentChip({
   const label = assignment.resource_type === 'employee'
     ? formatScheduleEmployeeCompactName(fullLabel)
     : fullLabel;
+  if (historical) return <span title={fullLabel} className="truncate rounded-full border border-slate-500 px-2 text-xs">{label}</span>;
   const hasConflict = assignment.conflicts.length > 0;
 
   return (
@@ -979,6 +994,7 @@ function VisitCard({
           {jobActions ? (
             <>
               <span className="block truncate" title={job.job_reference}>{job.job_reference}</span>
+              {job.enquiry_id && visit.status === 'completed' && <span className="block text-emerald-200">Complete</span>}
               <span className="block truncate font-normal" title={job.title}>{job.title}</span>
             </>
           ) : null}
@@ -1064,6 +1080,7 @@ function VisitCard({
               <AssignmentChip
                 key={assignment.id}
                 assignment={assignment}
+                historical={Boolean(job.enquiry_id) && visit.status === 'completed'}
                 onDelete={onDeleteAssignment}
                 dragScope={dndScope}
                 dndInstanceId={dndInstanceId}
@@ -1678,6 +1695,7 @@ function ResizableDailyVisit({
     void onResizeVisit(visit, nextTimes.startsAt, nextTimes.endsAt);
   }
 
+  const movable = !job.enquiry_id && visit.status !== 'cancelled';
   function renderResizeHandle(edge: VisitResizeEdge) {
     const isStart = edge === 'start';
     return (
@@ -1713,10 +1731,10 @@ function ResizableDailyVisit({
   return (
     <div
       className="absolute touch-none"
-      tabIndex={visit.status === 'cancelled' ? undefined : 0}
-      aria-label={`Move visit ${visit.sequence_number} for ${job.job_reference}`}
+      tabIndex={movable ? 0 : undefined}
+      aria-label={movable ? `Move visit ${visit.sequence_number} for ${job.job_reference}` : undefined}
       onPointerDown={(event) => {
-        if (visit.status === 'cancelled' || event.button !== 0) return;
+        if (!movable || event.button !== 0) return;
         const interactive = (event.target as HTMLElement).closest('button, a, input, select, textarea, [role="button"]');
         if (interactive && !interactive.hasAttribute('data-schedule-visit-move-handle')) return;
         handleResizePointerDown(event, 'move');
@@ -1725,7 +1743,7 @@ function ResizableDailyVisit({
       onPointerUp={finishResize}
       onPointerCancel={cancelResize}
       onLostPointerCapture={finishResize}
-      onKeyDown={(event) => { if (event.target === event.currentTarget) handleResizeKeyDown(event, 'move'); }}
+      onKeyDown={(event) => { if (movable && event.target === event.currentTarget) handleResizeKeyDown(event, 'move'); }}
       onClickCapture={(event) => {
         if (!movedPointer.current) return;
         event.preventDefault(); event.stopPropagation(); movedPointer.current = false;
@@ -1755,7 +1773,7 @@ function ResizableDailyVisit({
         jobActions={jobActions}
         staffingBadge={staffingBadge}
       />
-      {visit.status !== 'cancelled' ? (
+      {movable ? (
         <>
           {renderResizeHandle('start')}
           {renderResizeHandle('end')}
@@ -6815,10 +6833,10 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
                             <span className="block truncate text-xs text-muted-foreground" title={job.site_name || job.site_address || undefined}>{job.site_name || job.site_address || 'Site not set'}</span>
                             <span className="block truncate text-xs" title={job.title}>{job.title}</span>
                             <span className="mt-1 flex flex-wrap justify-between gap-x-2 text-[10px] text-muted-foreground">
-                              <span>{job.estimated_duration_minutes ? `${Math.round(job.estimated_duration_minutes / 60 * 100) / 100} hours` : 'No estimate'}</span>
+                              <span>{job.enquiry_id ? quotingDuration(board?.visits.find(v => v.job_id === job.id && v.status !== 'cancelled')) : job.estimated_duration_minutes ? workDuration(job.estimated_duration_minutes) : 'No estimate'}</span>
                               <span>{formatQuoteStatusLabel(job.status)}</span>
                             </span>
-                            <span className="block text-[10px] text-muted-foreground">Unfinished · Open job</span>
+                            <span className="block text-[10px] text-muted-foreground">{job.enquiry_id ? 'Open enquiry' : 'Unfinished · Open job'}</span>
                           </DraggableResourceJob>
                         ))}
                         {quoteCandidatesQuery.isLoading

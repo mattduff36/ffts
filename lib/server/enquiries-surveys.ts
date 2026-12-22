@@ -29,8 +29,16 @@ export async function openSurvey(db: FinanceDb, row: RecordRow, templateId: stri
   const prior = (await db.query<{ id: string }>(
     'SELECT id FROM enquiries.surveys WHERE enquiry_id=$1 AND template_id=$2', [row.id, templateId])).rows[0];
   if (prior) return prior.id;
-  const template = (await published(db)).find(t => t.id === templateId);
+  const template = structuredClone((await published(db)).find(t => t.id === templateId));
   if (!template) throw new PilotError('Choose a published survey.');
+  // Snapshot the extra field estimates only for newly opened enquiry runs.
+  if (template.id === joeTemplate.id) {
+    const items = template.sections.find(section => section.id === 'work-items');
+    for (const [id, label] of [['enquiry-crew','Estimated crew size'], ['enquiry-hours','Estimated hours on site']]) {
+      if (items && !items.fields.some(field => field.id === id))
+        items.fields.push({ id, label, type: 'number', audience: 'crew' });
+    }
+  }
   const now = new Date().toISOString();
   const run: WorkbookRun = {
     id: randomUUID(), title: `${row.reference} · ${template.name}`, site: row.site, customer: row.customer,
@@ -50,6 +58,7 @@ async function load(db: FinanceDb, row: RecordRow, id: string) {
 }
 export async function readSurvey(db: FinanceDb, actor: Actor, row: RecordRow, id: string) {
   const { body, submitted_at } = await load(db, row, id);
+  if (!actor.manager && row.status === 'Complete' && !submitted_at) throw unavailable();
   const run = actor.manager ? body : forCrew(body);
   await showCurrentPhotos(db, [run], true);
   return { run, readOnly: Boolean(submitted_at) || !active(row.status) };

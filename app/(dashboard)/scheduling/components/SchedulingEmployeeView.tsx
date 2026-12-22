@@ -282,7 +282,7 @@ export function SchedulingEmployeeView() {
           onClick={() => { void scheduleQuery.refetch(); }}
           aria-label="Refresh schedule"
         >
-          <RefreshCw className="h-4 w-4" />
+          <RefreshCw aria-hidden className={updating ? "h-4 w-4 motion-safe:animate-spin" : "h-4 w-4"} />
         </Button>
       </div>
 
@@ -319,7 +319,7 @@ export function SchedulingEmployeeView() {
       </details>
 
       {updating ? (
-        <p className="text-[max(1rem,16px)] text-muted-foreground" role="status">Updating schedule…</p>
+        <p className="sr-only" role="status">Updating schedule…</p>
       ) : null}
       {scheduleQuery.isError ? (
         <Card className="border-red-500/30">

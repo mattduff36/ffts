@@ -1,3 +1,5 @@
+import { pendingQuoteReview } from '@/lib/server/enquiry-checks';
+import { withFinanceDb } from '@/lib/server/job-finance-db';
 import { normalizeEstimatedDuration, estimatedDurationErrors } from '@/lib/quotes/estimated-duration';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -221,6 +223,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const normalizedRequiredStaffCount = normalizeRequiredStaffCount(quoteUpdates.required_staff_count);
     const pricingMode = quoteUpdates.pricing_mode === 'attachments_only' ? 'attachments_only' : 'itemized';
     const normalizedSecondaryContactIds = normalizeSecondaryContactIds(secondary_contact_ids);
+
+    if (['submit_for_approval', 'confirm_and_send', 'mark_as_sent', 'approve_and_send'].includes(String(action))) {
+      const reference = await withFinanceDb(db => pendingQuoteReview(db, id), true);
+      if (reference) return NextResponse.json({
+        error: `Review outstanding survey checks in Enquiries (${reference}) before sending or marking this quote as sent.`,
+      }, { status: 409 });
+    }
 
     if (action === 'submit_for_approval' || action === 'confirm_and_send' || action === 'mark_as_sent') {
       const skipCustomerEmail = action === 'mark_as_sent';

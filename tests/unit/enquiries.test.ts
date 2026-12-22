@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { allowedChange, canRead, changeSchema, intakeSchema, type Change } from '@/lib/enquiries';
-import { change, directory, download, search } from '@/lib/server/enquiries';
+import { allowedChange, canRead, changeSchema, intakeSchema, queueFilters, type Change } from '@/lib/enquiries';
+import { change, details, directory, download, search } from '@/lib/server/enquiries';
 import { digest, surveyAccess, type RecordRow } from '@/lib/server/enquiries-access';
 import { published, saveSurvey } from '@/lib/server/enquiries-surveys';
 import { book } from '@/lib/server/enquiries-booking';
@@ -25,7 +25,7 @@ const row: RecordRow = {
   id: 'enquiry', reference: 'ENQ-1', status: 'Assigned', people: [field.id], owners: ['Field'],
   customer_id: 'customer', site_id: 'site', customer: 'Test', site: 'Site', address: 'Test address',
   intake, required: [], token: 'revision', job_id: null, visit_id: null, quote_id: null,
-  completed_at: null, starts_at: null, ends_at: null,
+  completed_at: null, completed_by_name: null, starts_at: null, ends_at: null,
 };
 const token = digest(row.token);
 const database = (record = row, result: (sql: string) => object[] = () => []) => {
@@ -64,7 +64,39 @@ describe('Enquiries permissions and intake', () => {
     const { db, query } = database();
     await expect(directory(db, field)).rejects.toMatchObject({ status: 403 });
     await expect(search(db, field, '', 0, 'quote')).rejects.toMatchObject({ status: 403 });
+    await expect(search(db, field, '', 0, null, 'Quoted')).rejects.toMatchObject({ status: 403 });
     expect(query).not.toHaveBeenCalled();
+  });
+  it.each(queueFilters)('binds %s alongside staffing and search before pagination', async filter => {
+    const { db, query } = database(row, () => Array.from({ length: 31 }, (_, i) => ({ id: String(i), quote_id: `q${i}` })));
+    const lookup = vi.fn(async () => new Map());
+    const result = await search(db, office, 'tree', 30, null, filter, lookup);
+    const [sql, args] = query.mock.calls[0];
+    expect(args).toEqual([true, office.id, 'tree', 30, null, filter]);
+    expect(sql).toMatch(/ANY\(people\)[\s\S]+\(\$6='All' OR CASE WHEN status='Complete'[\s\S]+quote_id IS NULL THEN 'Awaiting quote' ELSE 'Quoted'[\s\S]+ELSE status END = \$6\)[\s\S]+strpos[\s\S]+LIMIT 31 OFFSET \$4/);
+    expect(result.cards).toHaveLength(30);
+    expect(result.more).toBe(true);
+    expect(lookup).toHaveBeenCalledWith(Array.from({ length: 30 }, (_, i) => `q${i}`));
+    expect(result.cards[0]).toEqual({ id: '0', linked: true });
+  });
+  it('does not resolve links or add office metadata to the surveyor list', async () => {
+    const { db } = database(row, () => [{ id: row.id, quote_id: null }]);
+    const lookup = vi.fn();
+    expect((await search(db, field, '', 0, null, 'All', lookup)).cards).toEqual([{ id: row.id }]);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+  it('limits completed history to the assigned crew and submitted surveys without files or prices', async () => {
+    const { db } = database({ ...row, status: 'Complete', quote_id: 'restricted' }, sql =>
+      sql.startsWith('SELECT body,submitted_at') ? [{ body: survey, submitted_at: new Date() }] :
+      sql.includes('template_id AS template') ? [{id:'survey', submitted:true}, {id:'hidden', submitted:false}] : []);
+    const data = await details(db, field, row.id, 'survey');
+    expect(data.readOnly).toBe(true);
+    expect(data.item.surveys.map(s => s.id)).toEqual(['survey']);
+    expect(JSON.stringify(data)).not.toMatch(/office only|restricted|Estimate/);
+    await expect(download(db, field, row.id, 'file')).rejects.toMatchObject({status:404});
+    const draft = database({ ...row, status:'Complete' }, sql =>
+      sql.startsWith('SELECT body,submitted_at') ? [{body:survey, submitted_at:null}] : []);
+    await expect(details(draft.db, field, row.id, 'survey')).rejects.toMatchObject({status:404});
   });
   it('uses live staffing for enquiry, file, photo and write access after rebooking', async () => {
     expect(canRead(field, row)).toBe(true);
@@ -77,7 +109,8 @@ describe('Enquiries permissions and intake', () => {
     expect(statements()).not.toMatch(/SELECT name,bytes|SELECT body,submitted_at|UPDATE enquiries/);
   });
   it.each(['On hold', 'Complete', 'Cancelled'] as const)('blocks field work when %s', status => {
-    expect(canRead(field, { ...row, status })).toBe(false);
+    expect(canRead(field, { ...row, status })).toBe(status === 'Complete');
+    expect(canRead(field, { ...row, status, people: [] })).toBe(false);
     expect(canRead(office, { ...row, status })).toBe(true);
     for (const action of ['book', 'survey', 'file', 'complete'] as const)
       expect(allowedChange(true, status, action)).toBe(false);
@@ -122,12 +155,12 @@ describe('Enquiries surveys, completion and handover', () => {
     expect(statements()).not.toContain("status='Complete'");
   });
   it('allows explicit desktop completion without a visit and replays the same request exactly once', async () => {
-    let fingerprint: unknown;
+    const previous: { fingerprint?: unknown } = {};
     const { db, query, statements } = database({ ...row, status: 'New', people: [] }, sql =>
-      sql.includes('SELECT fingerprint') && fingerprint ? [{ fingerprint }] : []);
+      sql.includes('SELECT fingerprint') && previous.fingerprint ? [previous] : []);
     const submit = () => change(db, office, row.id, token, 'req', { action: 'complete' });
     await submit();
-    fingerprint = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO enquiries.changes'))?.[1]?.[4];
+    previous.fingerprint = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO enquiries.changes'))?.[1]?.[4];
     await submit();
     await expect(change(db, office, row.id, token, 'req', { action: 'cancel' })).rejects.toMatchObject({ status: 409 });
     expect(statements().match(/SET status='Complete'/g)).toHaveLength(1);
@@ -138,7 +171,7 @@ describe('Enquiries surveys, completion and handover', () => {
     expect(allowedChange(false, 'Complete', 'link')).toBe(false);
     for (const match of [false, true]) {
       const { db, query, statements } = database({ ...row, status: 'Complete' }, sql =>
-        sql.includes('FROM public.quotes') && match ? [{ id: 'quote' }] : []);
+        sql.includes('is_latest_version FOR UPDATE') && match ? [{ id: 'quote' }] : []);
       const link = change(db, office, row.id, token, 'req', { action: 'link', quote: 'quote' });
       if (match) await expect(link).resolves.toEqual({ id: row.id });
       else await expect(link).rejects.toMatchObject({ status: 409 });
@@ -146,6 +179,17 @@ describe('Enquiries surveys, completion and handover', () => {
         .toEqual(['quote', row.customer_id, row.site_id]);
       expect(statements().includes('SET quote_id=')).toBe(match);
       expect(statements()).not.toContain('INSERT INTO public.quotes');
+    }
+  });
+  it('rechecks links after the quote lock and never replaces an existing link', async () => {
+    for (const quote_id of [null, 'existing']) {
+      const { db, statements } = database({ ...row, status: 'Complete', quote_id }, sql =>
+        sql.includes('is_latest_version FOR UPDATE') ? [{ id: 'quote' }] :
+        sql.includes('linked.quote_thread_id') ? [{ candidate: 'quote', id: 'other' }] : []);
+      await expect(change(db, office, row.id, token, 'req', { action: 'link', quote: 'quote' }))
+        .rejects.toMatchObject({ status: 409 });
+      if (!quote_id) expect(statements()).toMatch(/pg_advisory_xact_lock\(hashtextextended\('enquiry-quote:' \|\| quote_thread_id::text,0\)\)[\s\S]+is_latest_version FOR UPDATE[\s\S]+linked.quote_thread_id/);
+      expect(statements()).not.toMatch(/SET quote_id=|revision=revision|INSERT INTO enquiries.changes/);
     }
   });
 });

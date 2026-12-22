@@ -95,6 +95,8 @@ interface QuoteFormDialogProps {
   managerOptions: QuoteManagerOption[];
   approvers: ApproverOption[];
   initialCustomerId?: string | null;
+  initialSiteId?: string;
+  enquiryContext?: React.ReactNode;
   createdCustomerId?: string | null;
   onCreatedCustomerApplied?: () => void;
   onAddCustomer?: () => void;
@@ -199,6 +201,8 @@ export function QuoteFormDialog({
   customers,
   managerOptions,
   initialCustomerId,
+  initialSiteId,
+  enquiryContext,
   createdCustomerId,
   onCreatedCustomerApplied,
   onAddCustomer,
@@ -535,11 +539,13 @@ export function QuoteFormDialog({
 
       if (initialCustomerId) {
         const customer = customers.find(item => item.id === initialCustomerId);
+        if (initialSiteId && !customer) return;
+        const site = customer?.sites?.find(s => s.id === initialSiteId && s.is_active);
         next.customer_id = initialCustomerId;
-        next.customer_site_id = '';
-        Object.assign(next, quoteContactDefaults(customer));
+        next.customer_site_id = site?.id || '';
+        Object.assign(next, quoteContactDefaults(customer, site));
         next.validity_days = customer?.default_validity_days || 30;
-        next.site_address = buildAddress(customer);
+        next.site_address = site ? buildAddress(site) : initialSiteId ? '' : buildAddress(customer);
         next.secondary_contact_ids = [];
       }
 
@@ -548,7 +554,7 @@ export function QuoteFormDialog({
     }
     setInitializedDialogKey(dialogKey);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quote, open, profile, defaultManager, initialCustomerId, customers, dialogKey, initializedDialogKey]);
+  }, [quote, open, profile, defaultManager, initialCustomerId, initialSiteId, customers, dialogKey, initializedDialogKey]);
 
   function updateField<K extends keyof QuoteFormData>(key: K, value: QuoteFormData[K]) {
     if (key === 'attention_name' || key === 'attention_email' || key === 'salutation') {
@@ -830,13 +836,18 @@ export function QuoteFormDialog({
   const areCustomerDependentFieldsDisabled = !form.customer_id;
   const customerDependentContactEmailDisplay = areCustomerDependentFieldsDisabled ? '' : contactEmailDisplay;
 
-  const canMarkAsSent = !quote || (
+  const canMarkAsSent = !initialSiteId && (!quote || (
     quote.is_latest_version !== false
     && ['draft', 'changes_requested', 'pending_internal_approval', 'approved'].includes(quote.status)
-  );
+  ));
   const markAsSentRecipientEmail = (form.attention_email || selectedCustomer?.contact_email || '').trim();
 
   async function persistQuote(intent: QuoteFormSubmitIntent) {
+    if (initialSiteId && (!initializedDialogKey || form.customer_site_id !== initialSiteId ||
+      form.customer_id !== initialCustomerId || intent === 'mark_as_sent')) {
+      setSubmitError('Check the enquiry customer and site before saving this draft.');
+      return;
+    }
     if (persistInFlightRef.current) return;
     trackSiteUsageAction(intent === 'mark_as_sent' ? 'quote_mark_sent' : isEditing ? 'quote_save' : 'quote_create');
     const validationErrors = validateForm(form);
@@ -922,6 +933,12 @@ export function QuoteFormDialog({
             </DialogDescription>
           </DialogHeader>
 
+          {enquiryContext && <aside className="my-3 rounded-lg border border-slate-600 p-3">
+            {enquiryContext}
+            {!initializedDialogKey ? <p role="status">Waiting for the enquiry customer and saved sites…</p>
+              : form.customer_site_id !== initialSiteId && <p role="alert">Select the original active enquiry site before saving.</p>}
+            <p className="mt-2 text-sm">Save a draft, then link it in Enquiries. Office review takes place before sending.</p>
+          </aside>}
           {submitError ? (
             <div className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-100">
               {submitError}
@@ -929,10 +946,10 @@ export function QuoteFormDialog({
           ) : null}
 
           <p className="mt-4 text-xs text-slate-400">
-            Only fields marked with `*` are required to create the initial draft.
+            Only fields marked with <span className="text-red-400">*</span> are required to create the initial draft.
           </p>
 
-          <div className="grid gap-4 py-4">
+          <div inert={Boolean(initialSiteId && !initializedDialogKey)} className="grid gap-4 py-4">
             <div className="rounded-lg border border-slate-700 bg-slate-900/40 p-4 space-y-4">
               <div>
                 <h4 className="text-sm font-semibold text-white">Quote Details</h4>
@@ -1556,7 +1573,7 @@ export function QuoteFormDialog({
             </Button>
             <Button
               type="submit"
-              disabled={saving}
+              disabled={saving || Boolean(initialSiteId && !initializedDialogKey)}
               className="bg-brand-yellow text-slate-900 hover:bg-brand-yellow/90 font-semibold"
             >
               {saving ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...</> : 'Save'}

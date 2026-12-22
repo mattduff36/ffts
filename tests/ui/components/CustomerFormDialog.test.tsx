@@ -32,7 +32,7 @@ describe('CustomerFormDialog', () => {
       />
     );
 
-    fireEvent.change(screen.getByLabelText('Company Name *'), {
+    fireEvent.change(screen.getByLabelText('Customer / Company Name *'), {
       target: { value: 'Acme Ltd' },
     });
     fireEvent.click(screen.getByRole('button', { name: /add another contact/i }));
@@ -69,7 +69,7 @@ describe('CustomerFormDialog', () => {
       />
     );
 
-    fireEvent.change(screen.getByLabelText('Company Name *'), {
+    fireEvent.change(screen.getByLabelText('Customer / Company Name *'), {
       target: { value: 'Acme Ltd' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Add Site' }));
@@ -109,7 +109,7 @@ describe('CustomerFormDialog', () => {
 
     expect(screen.queryByRole('button', { name: /copy customer address/i })).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Company Name *'), {
+    fireEvent.change(screen.getByLabelText('Customer / Company Name *'), {
       target: { value: 'Acme Ltd' },
     });
     fireEvent.change(screen.getByLabelText('Address Line 1'), {
@@ -164,7 +164,7 @@ describe('CustomerFormDialog', () => {
       />
     );
 
-    const companyName = screen.getByLabelText('Company Name *');
+    const companyName = screen.getByLabelText('Customer / Company Name *');
     const shortName = screen.getByLabelText('Short Name');
     companyName.focus();
     fireEvent.keyDown(companyName, { key: 'Enter' });
@@ -225,7 +225,7 @@ describe('CustomerFormDialog', () => {
       />
     );
 
-    fireEvent.change(screen.getByLabelText('Company Name *'), {
+    fireEvent.change(screen.getByLabelText('Customer / Company Name *'), {
       target: { value: 'Acme Holdings' },
     });
 
@@ -238,7 +238,7 @@ describe('CustomerFormDialog', () => {
       />
     );
 
-    expect((screen.getByLabelText('Company Name *') as HTMLInputElement).value).toBe('Acme Holdings');
+    expect((screen.getByLabelText('Customer / Company Name *') as HTMLInputElement).value).toBe('Acme Holdings');
     expect(screen.getByRole('button', { name: 'Discard Changes' })).toBeInTheDocument();
 
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
@@ -247,7 +247,7 @@ describe('CustomerFormDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     expect(onClose).not.toHaveBeenCalled();
-    expect((screen.getByLabelText('Company Name *') as HTMLInputElement).value).toBe('Acme Holdings');
+    expect((screen.getByLabelText('Customer / Company Name *') as HTMLInputElement).value).toBe('Acme Holdings');
 
     fireEvent.click(screen.getByRole('button', { name: 'Discard Changes' }));
     expect(onClose).toHaveBeenCalledTimes(1);

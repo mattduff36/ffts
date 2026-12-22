@@ -1,7 +1,7 @@
 /**
  * Test: Plant Table Read-Only Verification Tests
  * Verifies plant table structure and data integrity without creating records
- * Safe to run against production (read-only operations)
+ * Use the verified development target. Migration counts require the original 58-row fixture.
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -288,16 +288,17 @@ describeOrSkip('Plant Table Read-Only Verification', () => {
       console.log(`✅ No maintenance records have both van_id and plant_id (constraint enforced)`);
     });
 
-    it('should NOT have inspections with both van_id and plant_id', async () => {
+    it('should NOT have inspections with both vehicle_id and plant_id', async () => {
+      // The split inspections migration retained vehicle_id on plant_inspections.
       const { data, error } = await supabase
         .from('plant_inspections')
-        .select('id, van_id, plant_id')
-        .not('van_id', 'is', null)
+        .select('id, vehicle_id, plant_id')
+        .not('vehicle_id', 'is', null)
         .not('plant_id', 'is', null);
 
       expect(error).toBeNull();
       expect(data).toEqual([]);
-      console.log(`✅ No inspections have both van_id and plant_id (constraint enforced)`);
+      console.log('No plant inspections have both vehicle_id and plant_id');
     });
   });
 

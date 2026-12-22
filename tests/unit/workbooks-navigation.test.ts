@@ -7,9 +7,10 @@ describe('Workbooks dashboard navigation', () => {
   const allowed = new Set<ModuleName>(['scheduling']);
   const containsWorkbooks = (links: { href: string }[]) => links.some(link => link.href === '/workbooks');
 
-  it('places Workbooks immediately after Job Scheduling for management', () => {
+  it('places Enquiries and Workbooks together after Job Scheduling for management', () => {
     const links = getFilteredNavByPermissions(managerNavItems, allowed, false, true).map(link => link.href);
-    expect(links.slice(links.indexOf('/scheduling'), links.indexOf('/scheduling') + 2)).toEqual(['/scheduling', '/workbooks']);
+    const start = links.indexOf('/scheduling');
+    expect(links.slice(start, start + 3)).toEqual(['/scheduling', '/enquiries', '/workbooks']);
     expect(containsWorkbooks(getFilteredEmployeeNav(allowed, true, false, false, true))).toBe(false);
   });
 

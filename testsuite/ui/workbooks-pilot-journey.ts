@@ -318,7 +318,10 @@ export async function runWorkbookPilotJourney(browser: Browser, outputDir: strin
     await c
       .getByLabel('Wildlife observations and controls (required)')
       .fill('Ground-level signs checked this morning.');
-    const daily = (name: string) => c.getByLabel(name + ' (required)', { exact: true });
+    const daily = (name: string) => c.getByRole(
+      ['Estimated weight (kg)', 'Number of operators besides the visit lead'].includes(name) ? 'spinbutton' : 'textbox',
+      { name: name + ' (required)', exact: true },
+    );
     const answer = (name: string, value: string) => c.getByRole('radiogroup', { name: name + ' (required)', exact: true }).getByRole('radio', { name: value, exact: true }).locator('..').click();
     await expect(daily('Vehicle access today')).toHaveValue('Pedestrian gate');
     await expect(daily('Nearest A&E today')).toHaveValue(hasHospital ? 'Synthetic hospital' : '');

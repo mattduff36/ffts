@@ -2,12 +2,27 @@ import { defineWorkspace } from 'vitest/config';
 import path from 'path';
 import react from '@vitejs/plugin-react';
 
+const localScheduling = 'tests/integration/db/schedule-member-removal-local-pg.test.ts';
+
 export default defineWorkspace([
+  // This test constructs its own loopback-only client. The application setup
+  // strips PostgreSQL variables and deliberately allows only the NAS database.
+  {
+    envDir: false,
+    test: {
+      name: 'disposable-scheduling',
+      environment: 'node',
+      include: [localScheduling],
+      hookTimeout: 60_000,
+      testTimeout: 120_000,
+    },
+  },
   // Node environment for integration tests
   {
     extends: './vitest.config.ts',
     test: {
       name: 'integration',
+      exclude: [localScheduling],
       environment: 'node',
       sequence: {
         groupOrder: 0,

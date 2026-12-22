@@ -11,25 +11,25 @@ function Editor({ initial = '', options = [] }: { initial?: string; options?: st
 describe('Workbook A&E selection', () => {
   it('offers Other with required free text and stores the actual answer', () => {
     render(<Editor options={['Synthetic A&E option']} />);
-    fireEvent.change(screen.getByLabelText('Nearest A&E today (required)'), { target: { value: 'Other' } });
-    expect(screen.getByLabelText('Other A&E (required)')).toHaveValue('');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Nearest A&E today (required)' }), { target: { value: 'Other' } });
+    expect(screen.getByRole('textbox', { name: 'Other A&E (required)' })).toHaveValue('');
     expect(screen.getByTestId('answer')).toHaveTextContent('Other');
-    fireEvent.change(screen.getByLabelText('Other A&E (required)'), { target: { value: 'User supplied location' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Other A&E (required)' }), { target: { value: 'User supplied location' } });
     expect(screen.getByTestId('answer')).toHaveTextContent('User supplied location');
-    fireEvent.change(screen.getByLabelText('Nearest A&E today (required)'), { target: { value: 'Synthetic A&E option' } });
-    expect(screen.queryByLabelText('Other A&E (required)')).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Nearest A&E today (required)' }), { target: { value: 'Synthetic A&E option' } });
+    expect(screen.queryByRole('textbox', { name: 'Other A&E (required)' })).toBeNull();
     expect(screen.getByTestId('answer')).toHaveTextContent('Synthetic A&E option');
   });
   it('preserves legacy and removed-list answers without replacing them', () => {
     const { rerender } = render(<Editor initial="Legacy location" options={['Synthetic A&E option']} />);
-    expect(screen.getByLabelText('Other A&E (required)')).toHaveValue('Legacy location');
+    expect(screen.getByRole('textbox', { name: 'Other A&E (required)' })).toHaveValue('Legacy location');
     rerender(<Editor initial="Legacy location" options={[]} />);
-    expect(screen.getByLabelText('Nearest A&E today (required)')).toHaveValue('Legacy location');
+    expect(screen.getByRole('textbox', { name: 'Nearest A&E today (required)' })).toHaveValue('Legacy location');
   });
   it('works as editable free text with no configured hospitals', () => {
     render(<Editor />);
     expect(screen.queryByRole('combobox')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Nearest A&E today (required)'), { target: { value: 'User supplied A&E' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nearest A&E today (required)' }), { target: { value: 'User supplied A&E' } });
     expect(screen.getByTestId('answer')).toHaveTextContent('User supplied A&E');
   });
 });

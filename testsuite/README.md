@@ -4,9 +4,15 @@ The dedicated `testsuite/` folder is the finalise smoke and workflow suite. It c
 
 ## Test Tiers
 
+When checking a local production-mode build against the verified development database, set `$env:TESTSUITE_BASE_URL = 'http://localhost:4000'` in **both** the server and Playwright shells before starting them. Playwright API requests need the localhost hostname for secure cookies over local HTTP. Keep the target preflight and cookie protections enabled.
+
 - API guards in `testsuite/api`
 - Playwright UI workflows in `testsuite/ui`
 - Shared deterministic fixtures and cleanup in `testsuite/helpers`
+
+For required workbook controls, locate the role and exact accessible name. The visible red asterisk is decorative and excluded from the accessible name.
+
+Run `npm run testsuite:ui -- enquiries.spec.ts --project=admin-tests` for mobile intake. The test uses the development admin session, supplies two matching customer names and intercepts enquiry submissions to simulate a connection loss without saving records. It checks that retrying immediately is possible and that an unchanged request keeps its original ID.
 
 ## Role Projects
 
@@ -73,6 +79,8 @@ Jobs-primary daily and weekly checks verify that timeline/day columns use the re
 $env:SCHEDULING_TEST_POSTGRES_URL = 'postgresql://local_test_user@127.0.0.1:55439/ffts_scheduling_test_review'
 npx vitest run tests\integration\db\schedule-member-removal-local-pg.test.ts --maxWorkers=1 --no-file-parallelism
 ```
+
+The `disposable-scheduling` project runs only this test and loads no application environment files. The loopback check rejects the application tunnel port 55322, URL parameters and non-test database names. Use only letters, digits and underscores after the required database prefix.
 
 An absent/nonlocal/non-test target fails explicitly. These checks establish local PostgreSQL behavior, not production schema compatibility or authorization to deploy either migration.
 

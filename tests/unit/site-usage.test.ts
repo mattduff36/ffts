@@ -565,7 +565,7 @@ describe('business action handler wiring', () => {
       // Native keyboard activation dispatches a click with no pointer click count.
       fireEvent.click(screen.getByRole('button', { name: 'Submit survey' }), { detail: 0 });
       expect(advance).not.toHaveBeenCalled();
-      fireEvent.change(screen.getByLabelText('Notes (required)'), { target: { value: 'PRIVATE_NOTES' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Notes (required)' }), { target: { value: 'PRIVATE_NOTES' } });
       fireEvent.change(screen.getByLabelText('Survey worksheet'), { target: { value: 'risks' } });
       fireEvent.change(screen.getByLabelText('Hazard'), { target: { value: 'PRIVATE_RISK' } });
       fireEvent.click(screen.getByRole('button', { name: 'Add entry' }), { detail: 0 });
@@ -605,7 +605,7 @@ describe('business action handler wiring', () => {
       const run = workbookFixture();
       const props = { onSave: save, onAdvance: vi.fn(), onStop: vi.fn(), canSetJobResult: false };
       const view = render(createElement(Fieldwork, { run, ...props }));
-      fireEvent.change(screen.getByLabelText('Notes (required)'), { target: { value: 'PRIVATE_LOCAL' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Notes (required)' }), { target: { value: 'PRIVATE_LOCAL' } });
       view.rerender(createElement(Fieldwork, { ...props, run: { ...run, revision: 2,
         answers: { general: [{ notes: 'PRIVATE_NEWER' }] } } }));
       fireEvent.click(screen.getByRole('button', { name: 'Save to workbook' }), { detail: 0 });

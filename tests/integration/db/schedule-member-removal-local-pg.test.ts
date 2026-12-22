@@ -22,12 +22,14 @@ const workDate = '2099-01-02';
 function createClient() {
   if (!connectionString) throw new Error('SCHEDULING_TEST_POSTGRES_URL is required (dedicated local database only)');
   const url = new URL(connectionString);
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
-    || !url.pathname.startsWith('/ffts_scheduling_test')) {
+  if (!['postgres:', 'postgresql:'].includes(url.protocol)
+    || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+    || url.search || url.hash || url.port === '55322'
+    || !/^\/ffts_scheduling_test[a-zA-Z0-9_]*$/.test(url.pathname)) {
     throw new Error('Refusing non-local/non-test PostgreSQL target');
   }
   return new pg.Client({
-    host: url.hostname,
+    host: url.hostname === '[::1]' ? '::1' : url.hostname,
     port: Number(url.port) || 5432,
     database: url.pathname.slice(1),
     user: decodeURIComponent(url.username),

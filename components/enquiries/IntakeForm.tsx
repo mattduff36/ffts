@@ -1,5 +1,6 @@
 'use client';
 
+import { DirectoryPicker } from './DirectoryPicker';
 import { validPin } from '@/lib/enquiries';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -12,27 +13,10 @@ import { CustomerFormDialog } from '@/app/(dashboard)/customers/components/Custo
 import { CustomerSiteFormDialog } from '@/app/(dashboard)/customers/components/CustomerSiteFormDialog';
 import { schedulingControlStyles as styles } from '@/app/(dashboard)/scheduling/components/scheduling-control-styles';
 import { formatScheduleVisitTime, getScheduleVisitDate } from '@/lib/utils/scheduling';
-import type { Change, Choice, Directory, Enquiry, Intake } from '@/lib/enquiries';
+import type { Change, Directory, Enquiry, Intake } from '@/lib/enquiries';
 import { read, type Save } from './client';
 
 export const control = 'block min-h-11 w-full rounded-md border border-slate-500 bg-slate-950 px-3 text-base text-white';
-function Picker({ label, choices, id, select, create }: {
-  label: string; choices: Choice[]; id: string; select: (id: string) => void; create: () => void;
-}) {
-  const [filter, setFilter] = useState('');
-  const visible = choices.filter(c => c.id === id || c.name.toLowerCase().includes(filter.toLowerCase()));
-  return <div className="min-w-0 space-y-2">
-    <label>Find {label}<Input type="search" value={filter} onChange={e => setFilter(e.target.value)} /></label>
-    <label className="block">{label}
-      <select required className={control} value={id} onChange={e => select(e.target.value)}>
-        <option value="">{visible.length ? `Select ${label}` : 'No matches'}</option>
-        {visible.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
-    </label>
-    <Button type="button" className={styles.outline} onClick={create}>Add {label}</Button>
-  </div>;
-}
-
 function SourceChoice({ label, choices, value, change }: {
   label: string; choices: string[]; value: string; change: (value: string) => void;
 }) {
@@ -126,9 +110,9 @@ export function IntakeForm({ item, user, book, save, back, busy }: {
         <legend className="text-lg font-semibold">{item ? `Edit ${item.reference}` : 'New enquiry'}</legend>
         <p><span className="text-red-400">*</span> Required field</p>
         {item ? <p>{item.customer} · {item.site}</p> : <div className="grid gap-4 sm:grid-cols-2">
-          <Picker label="Customer" choices={data.customers} id={customer} select={chooseCustomer} create={() => setDialog('customer')} />
-          {customer && <Picker key={customer} label="Site" choices={data.customers.find(c => c.id === customer)?.sites ?? []}
-            id={site} select={setSite} create={() => setDialog('site')} />}
+          <DirectoryPicker label="Customer" choices={data.customers} id={customer} select={chooseCustomer} create={() => setDialog('customer')} />
+          <DirectoryPicker disabled={!customer} key={customer} label="Site" choices={data.customers.find(c => c.id === customer)?.sites ?? []}
+            id={site} select={setSite} create={() => setDialog('site')} />
         </div>}
         <div className="grid gap-4 sm:grid-cols-2">
           <SourceChoice label="Channel" choices={['Phone', 'Email', 'Walk-in', 'Website', 'Social media']}

@@ -37,7 +37,9 @@ export async function search(db: FinanceDb, actor: Actor, query: string, offset:
       AND (($6='Completed' AND status='Complete') OR ($6='All' OR CASE WHEN status='Complete' THEN
         CASE WHEN quote_id IS NULL THEN 'Awaiting quote' ELSE 'Quoted' END
         ELSE status END = $6))
-      AND strpos(lower(concat_ws(' ',reference,customer,site,address,status,intake::text,
+      AND strpos(lower(concat_ws(' ',reference,customer,site,address,status,
+        intake->>'received',intake->>'expected',intake->>'contact',intake->>'request',intake->>'additionalInformation',
+        ${actor.manager ? "intake->>'channel',intake->>'referral',intake->>'notes'," : ''}
         (SELECT string_agg(p.full_name,' ') FROM public.profiles p WHERE p.id=ANY(r.people)))),lower($3))>0
     ORDER BY number DESC LIMIT 31 OFFSET $4`, [actor.manager, actor.id, query, offset, quote, filter]);
   const page = rows.slice(0, 30);
@@ -65,12 +67,14 @@ export async function linkedQuotes(db: FinanceDb, actor: Actor, ids: string[]) {
 }
 export async function details(db: FinanceDb, actor: Actor, id: string, run: string | null) {
   const row = await current(db, actor, id);
-  const { quote_id, visit_id: _visit, ...item } = row;
+  const { quote_id, visit_id: _visit, intake, ...item } = row;
+  const { contact, request, received, expected, additionalInformation } = intake;
   const history = !actor.manager && row.status === 'Complete';
   const files = history ? [] : (await db.query<Choice>('SELECT id,name FROM enquiries.files WHERE enquiry_id=$1 ORDER BY name', [id])).rows;
   return {
     manager: actor.manager, templates: await options(db),
-    item: { ...item, contact: row.intake.contact, request: row.intake.request, received: row.intake.received,
+    item: { ...item, contact, request, received,
+      intake: actor.manager ? intake : { contact, request, received, expected, additionalInformation },
       linked: actor.manager && Boolean(quote_id), files,
       review: actor.manager && row.status === 'Complete' ? await reviewState(db, id) : undefined,
       surveys: (await surveyCards(db, id)).filter(s => !history || s.submitted) },
@@ -117,7 +121,7 @@ async function update(db: FinanceDb, actor: Actor, row: RecordRow, input: Change
       if (row.job_id && input.assignee) throw new PilotError('Reassign this visit using booking or the board.');
       const status = row.status === 'New' || row.status === 'Assigned'
         ? input.assignee ? 'Assigned' : 'New' : row.status;
-      await db.query(`UPDATE enquiries.records SET intake=$2,required=$3,assignee=$4,status=$5 WHERE id=$1`,
+      await db.query(`UPDATE enquiries.records SET intake=intake || $2::jsonb,required=$3,assignee=$4,status=$5 WHERE id=$1`,
         [row.id, input.intake, input.required, input.assignee, status]);
       for (const template of input.required) await openSurvey(db, row, template);
       break;
@@ -146,7 +150,7 @@ async function update(db: FinanceDb, actor: Actor, row: RecordRow, input: Change
       if (row.quote_id) throw new PilotError('This enquiry already has a linked quote.', 409);
       // Revision creation can briefly expose two current rows. Serialize by
       // thread as well as locking the selected row against edits/deletion.
-      const match = await db.query(`SELECT id,
+      const match = await db.query<{ quote_reference: string }>(`SELECT id,quote_reference,
         pg_advisory_xact_lock(hashtextextended('enquiry-quote:' || quote_thread_id::text,0))
         FROM public.quotes WHERE id=$1 AND customer_id=$2
         AND customer_site_id=$3 AND is_latest_version FOR UPDATE`, [input.quote, row.customer_id, row.site_id]);
@@ -154,7 +158,16 @@ async function update(db: FinanceDb, actor: Actor, row: RecordRow, input: Change
       if (!match.rowCount || (await linkedQuotes(db, actor, [input.quote])).length)
         throw new PilotError('Quote no longer available. Select an unlinked current quote for this customer and site.', 409);
       await db.query('UPDATE enquiries.records SET quote_id=$2 WHERE id=$1', [row.id, input.quote]);
-      break;
+      return match.rows[0].quote_reference;
+    }
+    case 'unlink': {
+      if (row.quote_id !== input.quote) throw stale();
+      const match = await db.query<{ quote_reference: string }>(`SELECT quote_reference,
+        pg_advisory_xact_lock(hashtextextended('enquiry-quote:' || quote_thread_id::text,0))
+        FROM public.quotes WHERE id=$1 FOR UPDATE`, [input.quote]);
+      if (!match.rowCount) throw stale();
+      await db.query('UPDATE enquiries.records SET quote_id=NULL WHERE id=$1 AND quote_id=$2', [row.id, input.quote]);
+      return match.rows[0].quote_reference;
     }
     case 'start':
     case 'resume':
@@ -171,6 +184,8 @@ async function update(db: FinanceDb, actor: Actor, row: RecordRow, input: Change
 }
 
 export async function change(db: FinanceDb, actor: Actor, id: string, token: string, request: string, input: Change, file?: Buffer) {
+  if (['create','edit','book','hold','resume','cancel','link','unlink','review'].includes(input.action)) managerOnly(actor);
+  let action: string = input.action;
   const fingerprint = createHash('sha256').update(JSON.stringify([actor.id, id, token, input])).update(file ?? '').digest('hex');
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [request]);
   const previous = (await db.query<{ fingerprint: string }>(
@@ -182,10 +197,11 @@ export async function change(db: FinanceDb, actor: Actor, id: string, token: str
   } else if (!previous) {
     const row = await current(db, actor, id, true);
     if (row.token !== token) throw stale();
-    await update(db, actor, row, input, request, file);
+    const reference = await update(db, actor, row, input, request, file);
+    if (input.action === 'link' || input.action === 'unlink') action = `${input.action}: ${reference}`;
     await db.query('UPDATE enquiries.records SET revision=revision+1 WHERE id=$1', [id]);
   }
   if (!previous) await db.query(`INSERT INTO enquiries.changes(request_id,actor,enquiry_id,action,fingerprint)
-    VALUES($1,$2,$3,$4,$5)`, [request, actor.id, id, input.action, fingerprint]);
+    VALUES($1,$2,$3,$4,$5)`, [request, actor.id, id, action, fingerprint]);
   return { id };
 }

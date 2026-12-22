@@ -4,6 +4,41 @@ import { surveyRows, unresolvedChecks } from '@/lib/enquiry-review';
 import { joeTemplate } from '@/lib/workbooks/template';
 import type { WorkbookRun } from '@/lib/workbooks/model';
 import { allowedChange } from '@/lib/enquiries';
+import { draftDefaults } from '@/lib/server/enquiry-quote-defaults';
+
+describe('Approved quote text', () => {
+  const run = (rows: Record<string, unknown>[], historical = false) => {
+    const template = structuredClone(joeTemplate);
+    if (!historical) template.sections.find(s => s.id === 'work-items')!.fields.push(
+      { id: 'enquiry-crew', type: 'number', audience: 'crew', label: 'Estimated crew size' },
+      { id: 'enquiry-hours', type: 'number', audience: 'crew', label: 'Estimated hours on site' });
+    return { template, answers: { 'work-items': rows, 'site-assessment': [{ method: 'Private assessment' }] } } as WorkbookRun;
+  };
+  const first = { 'item-description': 'T1', 'item-details': 'Reduce crown', 'enquiry-hours': 1.5, 'enquiry-crew': 3 };
+  it('keeps multiple trees together with their own work, not internal resources, photos, raw answers or assessments', () => {
+    const { estimates, ...copy } = draftDefaults('Do not use request', [run([
+      { ...first, 'item-resource': 'Private equipment', 'item-cost': 'Private price', 'item-photos': ['Private photo'] },
+      { ...first, 'item-description': 'T2', 'item-details': 'Prune', 'enquiry-crew': 4, other: 'Private raw' },
+    ])]);
+    expect(copy.descriptions).toEqual(['T1 — Reduce crown', 'T2 — Prune']);
+    expect(copy.scope).toEqual(copy.descriptions.join('\n'));
+    expect(copy.summary).toEqual(copy.scope);
+    expect(JSON.stringify(copy)).not.toMatch(/Private|request/);
+    expect(estimates[0]).toMatchObject({ resources: 'Private equipment', hours: 1.5, crew: 3 });
+    expect(copy.duration).toBeNull();
+    expect(copy.staff).toBeNull();
+    expect(copy.warnings).toHaveLength(2);
+  });
+  it('trusts only a single explicit hour estimate at minute precision, not historical or empty values', () => {
+    expect(draftDefaults('', [run([first])])).toMatchObject({ duration: 1.5, staff: 3 });
+    expect(draftDefaults('', [run([{ ...first, 'enquiry-hours': 1.003 }])]).duration).toBeNull();
+    expect(draftDefaults('', [run([first], true)])).toMatchObject({ duration: null, staff: null, title: 'T1 — Reduce crown' });
+    expect(draftDefaults('Do not use request', [run([])])).toMatchObject({ descriptions: [], scope: '', title: '' });
+    const privateRun = run([first]);
+    privateRun.template.sections.find(s => s.id === 'work-items')!.fields.find(f => f.id === 'item-details')!.audience = 'internal';
+    expect(JSON.stringify(draftDefaults('', [privateRun]))).not.toContain('Reduce crown');
+  });
+});
 
 describe('completed quoting visits', () => {
   const at = (time: string) => '2026-12-23T' + time + ':00Z';

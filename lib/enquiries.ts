@@ -15,6 +15,7 @@ const text = z.string().trim().min(1).max(250);
 export const intakeSchema = z.object({
   channel: text, contact: text, received: z.iso.date(), request: z.string().trim().min(1).max(8000),
   expected: z.union([z.iso.date(), z.literal('')]), referral: text, notes: z.string().trim().max(8000),
+  additionalInformation: z.string().trim().max(8000).optional(),
 }).strict();
 const templates = z.array(z.string().min(1).max(120)).max(100).refine(ids => new Set(ids).size === ids.length);
 const setup = { assignee: z.uuid().nullable(), required: templates };
@@ -29,15 +30,19 @@ export const changeSchema = z.discriminatedUnion('action', [
     submit: z.boolean(), answers: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) }),
   z.object({ action: z.literal('review') }),
   z.object({ action: z.literal('link'), quote: z.uuid() }),
+  z.object({ action: z.literal('unlink'), quote: z.uuid() }),
   z.object({ action: z.literal('file'), name: text }),
 ]);
 export type Change = z.infer<typeof changeSchema>;
 export type Intake = z.infer<typeof intakeSchema>;
+export type SharedIntake = Omit<Intake, 'notes' | 'channel' | 'referral'> & Partial<Pick<Intake, 'notes' | 'channel' | 'referral'>>;
+export const quoteSourceSchema = z.object({ id: z.uuid(), token: z.string().length(64), reviewed: z.literal(true) }).strict();
+export type QuoteSource = z.infer<typeof quoteSourceSchema>;
 export type QuoteLink = {
   quote_reference: string; base_quote_reference: string; status: string | null; commercial_status: 'open' | 'closed';
 };
 export type QuoteCandidate = QuoteLink & {
-  id: string; title: string; total: number | null; quote_date: string;
+  id: string; title: string; description?: string; total: number | null; quote_date: string;
 };
 export type Card = {
   id: string; reference: string; customer: string; site: string; status: Status;
@@ -47,7 +52,7 @@ export type Card = {
 export type Choice = { id: string; name: string };
 export type Survey = Choice & { template: string; submitted: boolean; version: number };
 export type Enquiry = Card & {
-  token: string; intake: Intake; customer_id: string; site_id: string; address: string;
+  token: string; intake: SharedIntake; customer_id: string; site_id: string; address: string;
   job_id: string | null; people: string[]; required: string[]; linked: boolean;
   starts_at: string | null; ends_at: string | null; completed_at: string | null; completed_by_name: string | null;
   review?: { checks: string[]; reviewed: boolean; reviewer?: { name: string; date: string } };
@@ -62,7 +67,7 @@ export function missingSurveys(required: string[], surveys: Pick<Survey, 'templa
 }
 export function allowedChange(manager: boolean, status: Status, action: Change['action']) {
   if (action === 'create') return false;
-  if (action === 'link' || action === 'review') return manager && status === 'Complete';
+  if (action === 'link' || action === 'unlink' || action === 'review') return manager && status === 'Complete';
   if (closed(status)) return false;
   if (action === 'resume') return manager && status === 'On hold';
   if (action === 'cancel' || action === 'edit') return manager;

@@ -203,6 +203,28 @@ afterEach(() => {
 });
 
 describe('lazy quote PDF imports', () => {
+  it('passes only approved enquiry work descriptions to customer PDF generation', async () => {
+    const { draftDefaults } = await import('@/lib/server/enquiry-quote-defaults');
+    const { joeTemplate } = await import('@/lib/workbooks/template');
+    const { renderQuotePdfAttachment } = await loadWorkflow();
+    const draft = draftDefaults('Private request not used', [{
+      template: joeTemplate, answers: {
+        'work-items': [{ 'item-description': 'T1', 'item-details': 'Reduce crown', 'item-resource': 'Private lift',
+          'item-photos': ['Private photo'], 'item-cost': 'Private cost' }],
+        'site-assessment': [{ method: 'Private method' }],
+      },
+    } as import('@/lib/workbooks/model').WorkbookRun]);
+    const bundle = buildQuoteBundle();
+    Object.assign(bundle.quote, { subject_line: draft.title, project_description: draft.summary, scope: draft.scope,
+      notes: 'Private discussion', additionalInformation: 'Private gate code', estimates: draft.estimates });
+    bundle.lineItems[0].description = draft.descriptions[0];
+    await renderQuotePdfAttachment(bundle);
+    expect(boundary.quotePdf).toHaveBeenCalledWith(expect.objectContaining({
+      projectDescription: 'T1 — Reduce crown', lineItems: [expect.objectContaining({ description: 'T1 — Reduce crown' })],
+    }));
+    expect(JSON.stringify(boundary.quotePdf.mock.calls)).not.toContain('Private');
+  });
+
   it('loads non-PDF helpers without initialising the renderer or template', async () => {
     const workflow = await loadWorkflow();
 

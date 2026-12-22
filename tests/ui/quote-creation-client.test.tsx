@@ -46,6 +46,14 @@ describe('createQuoteWithAttachments', () => {
     }));
   });
 
+  it('posts only the reviewed source binding alongside the ordinary editable draft', async () => {
+    const enquiry = { id: 'enquiry', token: 'revision', reviewed: true as const };
+    await createQuoteWithAttachments({ request_id: 'stable', scope: 'T1 — Reduce', estimated_duration_hours: '', attachment_files: [] } as never, enquiry);
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    expect(body).toEqual({ request_id: 'stable', scope: 'T1 — Reduce', enquiry, estimated_duration_minutes: null });
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
   it('marks a quote as sent without creating or emailing again', async () => {
     await markQuoteAsSent('quote-1');
 

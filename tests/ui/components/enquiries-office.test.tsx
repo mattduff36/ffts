@@ -85,8 +85,40 @@ describe('Office queue', () => {
     expect(lists.at(-1)?.get('filter')).toBe('Quoted');
     expect(window.location.search).toBe('');
   });
-  it('selects a created draft and refreshes the detail and candidates after a link race', async () => {
-    let created = false, lost = false, details = 0, matches = 0;
+  it('shows the persisted linked reference without a separate write and confirms corrections against both references', async () => {
+    let linked = false;
+    const writes: unknown[] = [];
+    request.mockImplementation(async (url: string, init: RequestInit) => {
+      if (init.method === 'POST') {
+        writes.push(JSON.parse(String(init.body)).input);
+        linked = false;
+        return json({ id: item.id });
+      }
+      if (url.includes('&defaults')) return json({ warnings: [], estimates: [] });
+      if (url.includes('&matches')) return json(linked ? [quote] : []);
+      if (url.includes('id=e')) return json({ manager: true, item: { ...item, linked, token: linked ? 'v2' : 'v1' } });
+      return json({ manager: true, cards: [item] });
+    });
+    mount(<Enquiries />);
+    fireEvent.click(await screen.findByText('ENQ-1'));
+    fireEvent.click(await screen.findByText('Create quote'));
+    const draft = await screen.findByText('Save draft');
+    linked = true;
+    fireEvent.click(draft);
+    await screen.findByRole('link', { name: /Q1-R1/ });
+    fireEvent.click(screen.getByText('Unlink'));
+    expect(screen.getByText('Unlink ENQ-1 from Q1-R1?')).toBeTruthy();
+    expect(screen.getByText(/progressed work/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(writes).toEqual([]);
+    fireEvent.click(screen.getByText('Unlink'));
+    fireEvent.click(screen.getByText('Confirm unlink'));
+    await screen.findByText('Create quote');
+    expect(writes).toEqual([{ action: 'unlink', quote: 'draft' }]);
+  });
+  it('requires explicit choice among seven same-value jobs, then refreshes on link race', async () => {
+    let lost = false, details = 0, matches = 0;
+    const jobs = Array.from({ length: 7 }, (_, i) => ({ ...quote, id: `q${i}`, quote_reference: `Q${i}-R1`, description: `Tree ${i}` }));
     request.mockImplementation(async (url: string, init: RequestInit) => {
       if (init.method === 'POST') {
         lost = true;
@@ -94,7 +126,7 @@ describe('Office queue', () => {
       }
       if (url.includes('&matches')) {
         matches++;
-        return json(created && !lost ? [quote] : []);
+        return json(!lost ? jobs : []);
       }
       if (url.includes('id=e')) {
         details++;
@@ -105,17 +137,38 @@ describe('Office queue', () => {
     mount(<Enquiries />);
     await screen.findByText('Awaiting quote', { selector: 'span' });
     fireEvent.click(screen.getByText('ENQ-1'));
-    fireEvent.click(await screen.findByText('Create quote'));
-    created = true;
-    fireEvent.click(screen.getByText('Save draft'));
     await screen.findByRole('option', { name: /Q1-R1 .*Tree work .*£1,234.50 .*21\/12\/2026 .*Draft/ });
-    expect(screen.getByDisplayValue(/Q1-R1/)).toBeTruthy();
-    fireEvent.click(screen.getByText('Link quote'));
+    const link = screen.getByText('Link existing quote');
+    expect(link.hasAttribute('disabled')).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Matching quotes/), { target: { value: 'q5' } });
+    fireEvent.click(link);
+    expect(screen.getByText('Tree 5')).toBeTruthy();
+    expect(screen.getByText(/Q5-R1 .*Commercial: open/, { selector: 'p' })).toBeTruthy();
+    expect(lost).toBe(false);
+    fireEvent.click(screen.getByText('Confirm link'));
     await screen.findByText('Quote link conflict.');
     await screen.findByText('No matching quotes.');
     expect(details).toBe(2);
-    expect(matches).toBe(3);
-    expect(screen.getByText('Link quote').hasAttribute('disabled')).toBe(true);
+    expect(matches).toBe(2);
+    expect(screen.getByText('Link existing quote').hasAttribute('disabled')).toBe(true);
+  });
+  it('drops office detail on a same-user role change, retaining only approved staff instructions after reload', async () => {
+    request.mockImplementation(async (url: string) => {
+      const active = { ...item, status: 'Assigned', required: [], intake: { ...item.intake, additionalInformation: 'Use side gate',
+        ...(auth.isManager ? { notes: 'Office discussion' } : {}) } };
+      return json(url.includes('id=') ? { manager: auth.isManager, item: active, templates: [] } : { manager: auth.isManager, cards: [active] });
+    });
+    const client = new QueryClient();
+    const view = () => <QueryClientProvider client={client}><Enquiries panel /></QueryClientProvider>;
+    const { rerender } = render(view());
+    fireEvent.click(await screen.findByText('ENQ-1'));
+    await screen.findByText(/Office discussion/);
+    auth.isManager = false;
+    rerender(view());
+    expect(screen.queryByText(/Office discussion/)).toBeNull();
+    fireEvent.click(await screen.findByText('ENQ-1'));
+    await screen.findByText(/Use side gate/);
+    expect(screen.queryByText(/Office discussion/)).toBeNull();
   });
   it.each([true, false])('distinguishes an empty office from no field assignments, manager=%s', async manager => {
     auth.isManager = manager;

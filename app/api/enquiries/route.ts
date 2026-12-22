@@ -4,6 +4,7 @@ import { changeSchema, queueFilterSchema, type QuoteCandidate, type QuoteLink } 
 import { withFinanceDb } from '@/lib/server/job-finance-db';
 import { localMutation, managerOnly, PilotError, pilotFailure } from '@/lib/server/workbooks-access';
 import { current, enquiryActor, stale } from '@/lib/server/enquiries-access';
+import { enquiryDefaults } from '@/lib/server/enquiry-quote-defaults';
 import { change, details, directory, download, linkedQuotes, search } from '@/lib/server/enquiries';
 import { requireSensitiveModuleAccess } from '@/lib/server/sensitive-module-access';
 import { createClient } from '@/lib/supabase/server';
@@ -39,10 +40,15 @@ export async function GET(req: Request) {
       } });
     }
     const quote = params.has('quote') ? uuid(params.get('quote')) : null;
-    if (quote || params.has('matches')) {
+    if (quote || params.has('matches') || params.has('defaults')) {
       managerOnly(actor);
       const denied = await requireSensitiveModuleAccess('quotes');
       if (denied) return denied;
+      if (params.has('defaults')) {
+        if (!id) throw new PilotError('Choose an enquiry.');
+        const defaults = await withFinanceDb(db => enquiryDefaults(db, actor, id, params.get('token')), true);
+        return NextResponse.json(defaults, { headers });
+      }
       const client = await createClient();
       if (quote) {
         const { data, error } = await client.from('quotes').select('id').eq('id', quote).maybeSingle();
@@ -65,6 +71,7 @@ export async function GET(req: Request) {
         const candidates: QuoteCandidate[] = data.filter(q => !taken.has(q.id))
           .map(({ subject_line, project_description, ...q }) => ({
             ...q, title: subject_line?.trim() || project_description?.trim() || 'Untitled quote',
+            description: project_description?.trim() || undefined,
           }));
         return NextResponse.json(candidates, { headers });
       } else throw new PilotError('Choose an enquiry.');
@@ -99,7 +106,7 @@ export async function POST(req: Request) {
       const denied = await requireSensitiveModuleAccess('quotes');
       if (denied) return denied;
     }
-    if (input.action === 'link') {
+    if (input.action === 'link' || input.action === 'unlink') {
       linking = true;
       managerOnly(actor);
       const denied = await requireSensitiveModuleAccess('quotes');

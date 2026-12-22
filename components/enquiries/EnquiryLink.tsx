@@ -4,12 +4,14 @@ import { useContext } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { PilotAvailable } from '@/components/workbooks/PilotLink';
+import { useEnquiryScope } from './client';
 
 export function EnquiryLink({ quote }: { quote: string }) {
   const { user, isManager, isAdmin } = useAuth();
   const enabled = useContext(PilotAvailable) && !!user && (isManager || isAdmin);
   const result = useQuery({
-    queryKey: ['quote-enquiry', user?.id, quote],
+    queryKey: ['quote-enquiry', useEnquiryScope(), quote],
+    refetchOnWindowFocus: 'always',
     enabled,
     retry: false, gcTime: 0,
     queryFn: async () => {

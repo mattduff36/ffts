@@ -25,12 +25,12 @@ const id = '11111111-1111-4111-8111-111111111111';
 const quote = '22222222-2222-4222-8222-222222222222';
 const url = 'http://localhost/api/enquiries';
 const get = (params: string) => GET(new Request(`${url}?${params}`));
-const post = () => POST(new Request(url, { method: 'POST', body: JSON.stringify({
-  id, token: digest('v1'), request: '33333333-3333-4333-8333-333333333333', input: { action: 'link', quote },
+const post = (input: object = { action: 'link', quote }) => POST(new Request(url, { method: 'POST', body: JSON.stringify({
+  id, token: digest('v1'), request: '33333333-3333-4333-8333-333333333333', input,
 }) }));
 const card = { id, reference: 'ENQ-1', quote_id: quote, status: 'Complete' };
 const link = { quote_reference: 'Q1', base_quote_reference: 'Q1', status: 'draft', commercial_status: 'open' };
-const candidate = { ...link, id: quote, subject_line: ' Tree work ', project_description: 'Private detail',
+const candidate = { ...link, id: quote, subject_line: ' Tree work ', project_description: 'Oak reduction',
   total: 120, quote_date: '2026-12-22' };
 const record = { ...card, token: 'v1', customer_id: 'customer', site_id: 'site', quote_id: null };
 const quotes = {
@@ -67,6 +67,8 @@ describe('Enquiry queue and quote boundaries', () => {
     expect((await response.json()).cards[0]).toEqual({ id, reference: 'ENQ-1', status: 'Complete', linked: true });
     expect((await get(`quote=${quote}&source`)).status).toBe(status);
     expect((await get(`id=${id}&matches`)).status).toBe(status);
+    expect((await get(`id=${id}&defaults`)).status).toBe(status);
+    expect((await post({ action: 'unlink', quote })).status).toBe(status);
     expect((await post()).status).toBe(status);
     expect(mocks.from).not.toHaveBeenCalled();
   });
@@ -74,9 +76,30 @@ describe('Enquiry queue and quote boundaries', () => {
     mocks.actor.mockResolvedValue({ manager: false, id: 'field' });
     expect((await get(`quote=${quote}&source`)).status).toBe(403);
     expect((await get(`id=${id}&matches`)).status).toBe(403);
+    expect((await get(`id=${id}&defaults`)).status).toBe(403);
+    expect((await post({ action: 'unlink', quote })).status).toBe(403);
+    expect((await post({ action: 'edit', assignee: null, required: [], intake: {
+      received: '2026-12-22', channel: 'Call', referral: 'Friend', request: 'Oak', notes: '', expected: '', contact: 'Test',
+    } })).status).toBe(403);
     expect((await post()).status).toBe(403);
     expect(mocks.sensitive).not.toHaveBeenCalled();
     expect(mocks.query).not.toHaveBeenCalled();
+  });
+  it('redacts private fields from direct history requests and rejects a former assignee', async () => {
+    mocks.actor.mockResolvedValue({ manager: false, id: 'field' });
+    const intake = { notes: 'legacy gate code', channel: 'private channel', referral: 'private referral',
+      additionalInformation: 'Meet at yard', request: 'Oak', contact: 'Contact' };
+    let people = ['field'];
+    mocks.query.mockImplementation(async (sql: string) => ({
+      rows: sql.includes('WHERE r.id=$1') ? [{ ...record, intake, people }] : [],
+    }));
+    const response = await get(`id=${id}`);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    const result = await response.json();
+    expect(result.item.intake).toEqual({ additionalInformation: 'Meet at yard', request: 'Oak', contact: 'Contact' });
+    expect(JSON.stringify(result)).not.toMatch(/legacy gate code|private/);
+    people = [];
+    expect((await get(`id=${id}`)).status).toBe(404);
   });
   it('returns only the source reference and id for a visible quote', async () => {
     expect(await (await get(`quote=${quote}&source`)).json()).toEqual({ id, reference: 'ENQ-1' });
@@ -88,7 +111,7 @@ describe('Enquiry queue and quote boundaries', () => {
   it('limits current customer/site matches to unlinked quotes and returns a concise picker title', async () => {
     quotes.order.mockResolvedValue({ data: [candidate, { ...candidate, id: 'used' }] });
     const response = await get(`id=${id}&matches`);
-    expect(await response.json()).toEqual([{ ...link, id: quote, title: 'Tree work', total: 120, quote_date: '2026-12-22' }]);
+    expect(await response.json()).toEqual([{ ...link, id: quote, title: 'Tree work', description: 'Oak reduction', total: 120, quote_date: '2026-12-22' }]);
     expect(quotes.eq.mock.calls).toEqual([['customer_id', 'customer'], ['customer_site_id', 'site'], ['is_latest_version', true]]);
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('linked.quote_thread_id'), [[quote, 'used']]);
   });

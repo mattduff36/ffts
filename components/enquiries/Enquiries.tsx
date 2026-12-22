@@ -16,7 +16,7 @@ import { notifySchedulingPanelSaved } from '@/lib/client/scheduling-panel-events
 import { formatScheduleVisitTime, getScheduleVisitDate, getSchedulingWeek } from '@/lib/utils/scheduling';
 import { active, closed, missingSurveys, queueFilters, type Card, type Details, type Enquiry, type QueueFilter } from '@/lib/enquiries';
 import type { WorkbookRun } from '@/lib/workbooks/model';
-import { isConflict, read, write, type Save } from './client';
+import { isConflict, read, useEnquiryScope, write, type Save } from './client';
 import { control, IntakeForm } from './IntakeForm';
 import { SurveyReport, SurveySummary } from './SurveySummary';
 import { Handover, QuoteOverviewLink } from './Handover';
@@ -27,6 +27,11 @@ type Listing = { manager: boolean; cards: Card[]; more: boolean };
 type View = 'list' | 'detail' | 'new' | 'book' | 'edit';
 
 export default function Enquiries({ panel = false }: { panel?: boolean }) {
+  const scope = useEnquiryScope();
+  return <EnquiryWorkspace key={scope} scope={scope} panel={panel} />;
+}
+
+function EnquiryWorkspace({ panel, scope }: { panel: boolean; scope: string }) {
   const { user, isAdmin, isManager } = useAuth();
   const params = useSearchParams();
   const initial = panel ? '' : params.get('id') || '';
@@ -47,18 +52,24 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
   const client = useQueryClient();
   const userId = user?.id ?? '';
   const list = useQuery({
-    queryKey: ['enquiries', userId, q, filter, offset, quote, generation, view === 'list'],
+    queryKey: ['enquiries', scope, q, filter, offset, quote, generation, view === 'list'],
     queryFn: () => read<Listing>(new URLSearchParams({ q, filter, offset: String(offset), ...(quote ? { quote } : {}) }).toString()),
     enabled: !!userId && view === 'list', gcTime: 0, retry: false,
   });
   const detail = useQuery({
-    queryKey: ['enquiry', userId, id, runId, generation],
+    queryKey: ['enquiry', scope, id, runId, generation],
     queryFn: () => read<Details>(new URLSearchParams({ id, ...(runId ? { run: runId } : {}) }).toString()),
     enabled: !!userId && !!id && view !== 'list' && view !== 'new',
     gcTime: 0, retry: false, refetchOnWindowFocus: !runId && view === 'detail', refetchOnReconnect: false,
   });
   const data = detail.data;
   const item = data?.item;
+  function refreshHandover() {
+    void client.invalidateQueries({ queryKey: ['quote-enquiry'] });
+    void client.invalidateQueries({ queryKey: ['enquiries'] });
+    notifySchedulingPanelSaved();
+    setGeneration(v => v + 1);
+  }
   function show(next: View, target = id, run = '') {
     setError(''); setNotice(''); setView(next); setId(target); setRunId(run);
     if (!panel) {
@@ -106,10 +117,11 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
           return;
         }
       }
-      setGeneration(v => v + 1);
+      if (input.action === 'link' || input.action === 'unlink') refreshHandover();
+      else setGeneration(v => v + 1);
     } catch (e) {
       if (input.action === 'survey') throw e;
-      if (input.action === 'link' && isConflict(e)) {
+      if ((input.action === 'link' || input.action === 'unlink') && isConflict(e)) {
         retry.current = null;
         setGeneration(v => v + 1);
       }
@@ -169,11 +181,12 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
       {!!offset && <Button className={styles.outline} onClick={() => setOffset(offset - 30)}>Previous</Button>}
       {list.data.more && <Button className={styles.outline} onClick={() => setOffset(offset + 30)}>Next</Button>}
     </> : view === 'new' || (view !== 'detail' && item) ?
-      <IntakeForm user={userId} item={view === 'new' ? undefined : item} save={save} book={view === 'book'} back={back} busy={busy} />
+      <IntakeForm user={scope} item={view === 'new' ? undefined : item} save={save} book={view === 'book'} back={back} busy={busy} />
       : !data || !item ? <PanelLoader message="Opening enquiry…" /> : run ? <>
         <Button className={styles.outline} disabled={busy} onClick={() => requestWorkbookNavigation(back)}>Back to {item.reference}</Button>
         <h2 className="text-lg font-semibold">{run.template.name}{data.readOnly && ' · Read only'}</h2>
         <p className="text-sm">{item.reference} · {item.customer} · {item.site} · {item.address}</p>
+        {item.intake.additionalInformation && <p className="whitespace-pre-wrap">Additional information: {item.intake.additionalInformation}</p>}
         {data.readOnly ? <SurveyReport run={run} /> : <Fieldwork run={run} readOnly={data.readOnly} canSetJobResult={false}
           onSave={surveySave(false)} onAdvance={surveySave(true)} onStop={surveySave(false)} />}
       </> : <fieldset disabled={busy} className="min-w-0 space-y-4">
@@ -182,7 +195,7 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
           <Button className={styles.ghost} onClick={() => { setError(''); void detail.refetch(); }}>Refresh</Button>
           {data.manager && !closed(item.status) && <Button className={styles.outline} onClick={() => show('edit')}>Edit enquiry</Button>}
         </div>
-        <Summary item={item} />
+        <Summary item={item} manager={data.manager} />
         {data.manager && item.review?.checks.length ? <aside className="rounded-lg border border-amber-500 p-3">
           <h3 className="font-semibold">Outstanding survey checks</h3>
           <ul className="list-disc pl-5">{item.review.checks.map((check, i) => <li key={i}>{check}</li>)}</ul>
@@ -209,7 +222,7 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
         </div>
         {!closed(item.status) && <Actions item={item} manager={data.manager} save={save} />}
         {data.manager && item.status === 'Complete' && <PanelAccess module="quotes">
-          <Handover item={item} save={save} refresh={() => setGeneration(v => v + 1)} />
+          <Handover key={item.token} item={item} save={save} refresh={refreshHandover} />
         </PanelAccess>}
       </fieldset>}
   </div>;
@@ -230,14 +243,16 @@ function AttachmentForm({ save }: { save: Save }) {
   </form>;
 }
 
-function Summary({ item }: { item: Enquiry }) {
+function Summary({ item, manager }: { item: Enquiry; manager: boolean }) {
   const i = item.intake;
   return <section className={box}>
     <h2 className="text-lg font-semibold">{item.reference} · {item.status}</h2>
     <p>{item.customer} · {item.site}<br />{item.address}</p>
-    <p>{i.contact} · {i.channel} · {display(i.received)}<br />Referral: {i.referral} · Expected: {i.expected ? display(i.expected) : 'Not set'}</p>
+    <p>{i.contact} · {display(i.received)}<br />{manager && <>{i.channel} · Referral: {i.referral} · </>}Expected: {i.expected ? display(i.expected) : 'Not set'}</p>
     <p className="whitespace-pre-wrap">{i.request}</p>
-    {i.notes && <p className="whitespace-pre-wrap text-slate-300">Notes: {i.notes}</p>}
+    {i.additionalInformation && <p className="whitespace-pre-wrap">Additional information: {i.additionalInformation}</p>}
+    {manager && i.notes && <p className="whitespace-pre-wrap text-slate-300">Notes (office only): {i.notes}</p>}
+    {manager && i.notes && !closed(item.status) && <p className="text-sm text-amber-200">Staff cannot see gate codes in Notes. Edit this enquiry to move approved instructions to Additional information.</p>}
     <p>Assigned to: {item.owners.join(', ') || 'Unassigned'}</p>
     {item.completed_at && <p>Completed by {item.completed_by_name || 'Unknown user'} · {display(getScheduleVisitDate(item.completed_at))} · {formatScheduleVisitTime(item.completed_at)}</p>}
     {item.starts_at && item.ends_at && <p>Quoting visit · {display(getScheduleVisitDate(item.starts_at))} · {formatScheduleVisitTime(item.starts_at)}–{formatScheduleVisitTime(item.ends_at)}</p>}

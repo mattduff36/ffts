@@ -2,6 +2,8 @@ import { uploadQuoteAttachment } from './quote-attachment-client';
 import { notifySchedulingPanelLocked } from '@/lib/client/scheduling-panel-events';
 import type { QuoteImmediateWorkflowAction } from './quote-quick-actions';
 import type { Quote, QuoteFormData } from './types';
+import type { QuoteSource } from '@/lib/enquiries';
+import { toast } from 'sonner';
 
 export async function runQuoteWorkflowAction(
   quoteId: string,
@@ -51,15 +53,20 @@ export async function uploadClientQuoteAttachments(quoteId: string, files?: File
 }
 
 export async function createQuoteWithAttachments(
-  data: QuoteFormData
+  data: QuoteFormData, enquiry?: QuoteSource
 ): Promise<Quote> {
   const response = await fetch('/api/quotes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(buildQuoteCreatePayload(data)),
+    body: JSON.stringify({ ...buildQuoteCreatePayload(data), ...(enquiry ? { enquiry } : {}) }),
   });
   const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || 'Failed to create quote');
-  await uploadClientQuoteAttachments(payload.quote.id, data.attachment_files);
+  if (!response.ok) throw Object.assign(new Error(payload.error || 'Failed to create quote'), { fieldErrors: payload.field_errors });
+  try {
+    await uploadClientQuoteAttachments(payload.quote.id, data.attachment_files);
+  } catch (error) {
+    if (!enquiry) throw error;
+    toast.error(`${payload.quote.quote_reference} was saved and linked. Open the quote to check and retry missing attachments.`);
+  }
   return payload.quote;
 }

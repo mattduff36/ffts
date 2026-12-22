@@ -7,11 +7,14 @@ import type { CustomerFormData } from '@/app/(dashboard)/customers/types';
 import { QuoteFormDialog } from './QuoteFormDialog';
 import type { Quote, QuoteFormData, QuoteFormSubmitIntent } from '../types';
 import { createQuoteWithAttachments, markQuoteAsSent } from '../quote-creation-client';
+import type { QuoteSource } from '@/lib/enquiries';
+import type { EnquiryQuoteDefaults } from '@/lib/server/enquiry-quote-defaults';
 
 interface QuoteCreationHostProps {
   initialCustomerId?: string;
   initialSiteId?: string;
   enquiryContext?: React.ReactNode;
+  handover?: { source: Omit<QuoteSource, 'reviewed'>; defaults: EnquiryQuoteDefaults };
   open: boolean;
   onClose: () => void;
   onCreated: (quote: Quote) => void | Promise<void>;
@@ -19,7 +22,7 @@ interface QuoteCreationHostProps {
 
 type QuoteFormProps = ComponentProps<typeof QuoteFormDialog>;
 
-export function QuoteCreationHost({ open, onClose, onCreated, initialCustomerId, initialSiteId, enquiryContext }: QuoteCreationHostProps) {
+export function QuoteCreationHost({ open, onClose, onCreated, initialCustomerId, initialSiteId, enquiryContext, handover }: QuoteCreationHostProps) {
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [customers, setCustomers] = useState<QuoteFormProps['customers']>([]);
@@ -56,8 +59,8 @@ export function QuoteCreationHost({ open, onClose, onCreated, initialCustomerId,
     if (submittingRef.current) return;
     submittingRef.current = true;
     try {
-      const quote = await createQuoteWithAttachments(data);
-      if (intent === 'mark_as_sent') {
+      const quote = await createQuoteWithAttachments(data, handover ? { ...handover.source, reviewed: true } : undefined);
+      if (!handover && intent === 'mark_as_sent') {
         try {
           const sentQuote = await markQuoteAsSent(quote.id);
           await onCreated(sentQuote);
@@ -88,6 +91,7 @@ export function QuoteCreationHost({ open, onClose, onCreated, initialCustomerId,
     <QuoteFormDialog
       initialCustomerId={initialCustomerId}
       initialSiteId={initialSiteId}
+      enquiryDefaults={handover?.defaults}
       enquiryContext={initialSiteId && loadError ? <p role="alert">Could not load customer details. <button type="button"
         className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button></p> : enquiryContext}
       open

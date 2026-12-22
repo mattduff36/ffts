@@ -25,6 +25,7 @@ import {
   type InvoiceSummary,
 } from '@/lib/utils/quote-workflow';
 import { formatQuoteProjectReference } from '@/lib/utils/timesheet-job-codes';
+import type { FinanceDb } from './job-finance-db';
 
 const { Client } = pg;
 const QUOTE_NOTIFICATION_MODULE_KEY: NotificationModuleKey = 'quotes';
@@ -281,7 +282,7 @@ async function hydrateQuoteManagerAuthEmails(
 export async function generateQuoteReferenceForManager(params: {
   managerProfileId: string;
   fallbackInitials?: string | null;
-}): Promise<{ quoteReference: string; initials: string }> {
+}, transaction?: FinanceDb): Promise<{ quoteReference: string; initials: string }> {
   const admin = createAdminClient();
   const { data: config, error } = await admin
     .from('quote_manager_series')
@@ -291,12 +292,13 @@ export async function generateQuoteReferenceForManager(params: {
 
   if (error || !config) {
     const fallbackInitials = normalizeManagerInitials(params.fallbackInitials);
-    const legacyReference = await generateLegacyQuoteReference(fallbackInitials);
+    const legacyReference = await generateLegacyQuoteReference(fallbackInitials, transaction);
     return { quoteReference: legacyReference, initials: fallbackInitials };
   }
 
-  const client = createPgClient();
-  await client.connect();
+  const connection = transaction ? null : createPgClient();
+  await connection?.connect();
+  const client = transaction ?? connection!;
 
   try {
     const result = await client.query<{ issued_number: number }>(
@@ -321,7 +323,7 @@ export async function generateQuoteReferenceForManager(params: {
       initials: normalizeManagerInitials(config.initials),
     };
   } finally {
-    await client.end();
+    await connection?.end();
   }
 }
 
@@ -330,10 +332,11 @@ function normalizeManagerInitials(value?: string | null): string {
   return (letters.slice(0, 2) || 'XX').padEnd(2, 'X');
 }
 
-async function generateLegacyQuoteReference(initials: string): Promise<string> {
+async function generateLegacyQuoteReference(initials: string, transaction?: FinanceDb): Promise<string> {
   const key = normalizeManagerInitials(initials);
-  const client = createPgClient();
-  await client.connect();
+  const connection = transaction ? null : createPgClient();
+  await connection?.connect();
+  const client = transaction ?? connection!;
 
   try {
     const result = await client.query<{ issued_number: number }>(
@@ -365,7 +368,7 @@ async function generateLegacyQuoteReference(initials: string): Promise<string> {
 
     return formatQuoteProjectReference(issued, key);
   } finally {
-    await client.end();
+    await connection?.end();
   }
 }
 

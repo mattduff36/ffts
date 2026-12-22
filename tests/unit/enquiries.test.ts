@@ -4,6 +4,8 @@ import { change, details, directory, download, search } from '@/lib/server/enqui
 import { digest, surveyAccess, type RecordRow } from '@/lib/server/enquiries-access';
 import { published, saveSurvey } from '@/lib/server/enquiries-surveys';
 import { book } from '@/lib/server/enquiries-booking';
+import { createEnquiryQuote } from '@/lib/server/enquiry-quote-create';
+import { enquiryDefaults } from '@/lib/server/enquiry-quote-defaults';
 import type { FinanceDb } from '@/lib/server/job-finance-db';
 import { getFilteredEmployeeNav, getFilteredNavByPermissions, managerNavItems } from '@/lib/config/navigation';
 import { getEnabledFormsForNavigation } from '@/lib/config/forms';
@@ -44,6 +46,27 @@ const survey = {
 };
 
 describe('Enquiries permissions and intake', () => {
+  it('keeps legacy notes private until explicitly reclassified and scopes search by current permission', async () => {
+    const original = { ...intake, notes: 'Gate 1234; office discussion' };
+    const { db, query } = database({ ...row, intake: original });
+    expect((await details(db, office, row.id, null)).item.intake).toEqual(original);
+    const staff = await details(db, field, row.id, null);
+    expect(JSON.stringify(staff)).not.toMatch(/1234|Noticeboard|Event|additionalInformation/);
+    const moved = { ...original, notes: 'office discussion', additionalInformation: 'Gate 1234' };
+    await change(db, office, row.id, token, 'req', { action: 'edit', intake: moved, assignee: null, required: [] });
+    const saved = query.mock.calls.find(([sql]) => sql.includes('SET intake=intake ||'))?.[1]?.[1];
+    expect(saved).toEqual(moved);
+    const reload = database({ ...row, intake: intakeSchema.parse(saved) });
+    const result = await details(reload.db, field, row.id, null);
+    expect(result.item.intake.additionalInformation).toBe('Gate 1234');
+    expect(JSON.stringify(result)).not.toContain('office discussion');
+    await search(db, office, 'discussion', 0, null);
+    expect(query.mock.calls.at(-1)?.[0]).toContain("intake->>'notes'");
+    await search(db, field, 'discussion', 0, null);
+    const sql = query.mock.calls.at(-1)?.[0];
+    expect(sql).not.toMatch(/intake::text|notes|referral|channel/);
+    expect(sql).toContain("intake->>'additionalInformation'");
+  });
   it('uses the Scheduling dashboard entry and intercepts only ordinary board clicks', () => {
     const employee = getFilteredEmployeeNav(new Set(['scheduling']), false, false, false, true);
     expect(getEnabledFormsForNavigation(employee).some(f => f.href === '/enquiries')).toBe(true);
@@ -199,6 +222,77 @@ describe('Enquiries surveys, completion and handover', () => {
       if (!quote_id) expect(statements()).toMatch(/pg_advisory_xact_lock\(hashtextextended\('enquiry-quote:' \|\| quote_thread_id::text,0\)\)[\s\S]+is_latest_version FOR UPDATE[\s\S]+linked.quote_thread_id/);
       expect(statements()).not.toMatch(/SET quote_id=|revision=revision|INSERT INTO enquiries.changes/);
     }
+  });
+});
+
+describe('Enquiry draft transaction and corrections', () => {
+  const complete = { ...row, status: 'Complete' as const };
+  const origin = { actor: office, source: { id: row.id, token, reviewed: true as const }, requestId: 'req',
+    inputHash: 'hash', customerId: row.customer_id, siteId: row.site_id, address: row.address, contacts: ['contact'], viewHeaders: {} };
+  const quote = { id: 'draft', quote_reference: 'Q1' };
+  const prepare = vi.fn(async () => ({ insertPayload: quote, rows: [{ quote_id: quote.id }] } as never));
+  const result = (sql: string, replayed = false) => {
+    if (sql.includes('request_claim')) return [{ reserved_quote_id: quote.id, quote_id: replayed ? quote.id : null, replayed }];
+    if (sql.includes('FROM public.customer_sites')) return [{ address_line_1: row.address }];
+    if (sql.includes('FROM public.customer_contacts')) return [{ id: 'contact' }];
+    if (sql.includes('FROM public.quotes WHERE')) return [quote];
+    return [];
+  };
+  it('uses only submitted surveys or the request, not access instructions or booking duration', async () => {
+    const { db, statements } = database({ ...complete, intake: { ...intake, notes: 'private', additionalInformation: 'access' },
+      starts_at: new Date(0), ends_at: new Date(3600000) });
+    await expect(enquiryDefaults(db, office, row.id, 'stale')).rejects.toMatchObject({ status: 409 });
+    const defaults = await enquiryDefaults(db, office, row.id, token);
+    expect(defaults).toMatchObject({ descriptions: [intake.request], duration: null });
+    expect(JSON.stringify(defaults)).not.toMatch(/private|access/);
+    expect(statements()).toContain('submitted_at IS NOT NULL');
+  });
+  it('creates, links, audits and completes the claim on one transaction handle; replay writes nothing', async () => {
+    const { db, statements, query } = database(complete, sql => result(sql));
+    expect(await createEnquiryQuote(db, origin, prepare)).toEqual({ quote, replayed: false });
+    expect(prepare).toHaveBeenCalledWith(quote.id, db);
+    expect(statements()).toMatch(/request_claim[\s\S]+FOR UPDATE[\s\S]+ROLE authenticated[\s\S]+INSERT INTO public.quotes [\s\S]+quote_line_items[\s\S]+contact_recipients[\s\S]+RESET ROLE[\s\S]+quote_timeline_events[\s\S]+SET quote_id=[\s\S]+INSERT INTO enquiries.changes[\s\S]+request_complete/);
+    expect(query.mock.calls.find(([sql]) => sql.includes('INSERT INTO enquiries.changes'))?.[1])
+      .toEqual(['req', office.id, row.id, 'link: Q1', expect.any(String)]);
+    const replay = database({ ...complete, quote_id: quote.id, token: 'new' }, sql => result(sql, true));
+    expect(await createEnquiryQuote(replay.db, origin, prepare)).toEqual({ quote, replayed: true });
+    expect(replay.statements()).not.toMatch(/INSERT|request_complete|SET quote_id/);
+    const corrected = database({ ...complete, quote_id: 'replacement' }, sql => result(sql, true));
+    await expect(createEnquiryQuote(corrected.db, origin, prepare)).rejects.toMatchObject({ status: 409 });
+  });
+  it('fails before creating on denied access, a second editor, stale revision, incomplete job or wrong site/customer', async () => {
+    for (const overrides of [{ token: 'new' }, { quote_id: 'first' }, { status: 'Assigned' as const },
+      { site_id: 'other' }, { customer_id: 'other' }]) {
+      const { db, statements } = database({ ...complete, ...overrides }, sql => result(sql));
+      await expect(createEnquiryQuote(db, origin, prepare)).rejects.toMatchObject({ status: 409 });
+      expect(statements()).not.toContain('INSERT');
+    }
+    const { db, query } = database(complete);
+    await expect(createEnquiryQuote(db, { ...origin, actor: field }, prepare)).rejects.toMatchObject({ status: 403 });
+    expect(query).not.toHaveBeenCalled();
+  });
+  it('propagates a failed line save for rollback without completing the request', async () => {
+    const { db, statements } = database(complete, sql => {
+      if (sql.includes('INSERT INTO public.quote_line_items')) throw new Error('line failure');
+      return result(sql);
+    });
+    await expect(createEnquiryQuote(db, origin, prepare)).rejects.toThrow('line failure');
+    expect(statements()).not.toMatch(/SET quote_id=|request_complete/);
+  });
+  it('only removes the named current link, preserves related work and allows a fresh link', async () => {
+    const linked = { ...complete, quote_id: 'draft' };
+    const { db, statements, query } = database(linked, sql => result(sql));
+    const unlink = (version: string, id: string) => change(db, office, row.id, version, 'unlink', { action: 'unlink', quote: id });
+    await expect(unlink('old', 'draft')).rejects.toMatchObject({ status: 409 });
+    await expect(unlink(token, 'other')).rejects.toMatchObject({ status: 409 });
+    expect(statements()).not.toContain('SET quote_id=NULL');
+    await unlink(token, 'draft');
+    expect(statements()).toContain('SET quote_id=NULL WHERE id=$1 AND quote_id=$2');
+    expect(statements()).not.toMatch(/UPDATE public|DELETE FROM|UPDATE enquiries.surveys/);
+    expect(query.mock.calls.at(-1)?.[1]).toEqual(['unlink', office.id, row.id, 'unlink: Q1', expect.any(String)]);
+    const fresh = database({ ...complete, token: 'new' }, sql => sql.includes('is_latest_version') ? [{ quote_reference: 'Q2' }] : []);
+    await change(fresh.db, office, row.id, digest('new'), 'relink', { action: 'link', quote: 'replacement' });
+    expect(fresh.statements()).toContain('SET quote_id=$2');
   });
 });
 

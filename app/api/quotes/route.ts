@@ -1,5 +1,12 @@
 import { normalizeEstimatedDuration, estimatedDurationErrors } from '@/lib/quotes/estimated-duration';
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { quoteSourceSchema } from '@/lib/enquiries';
+import { enquiryActor } from '@/lib/server/enquiries-access';
+import { createEnquiryQuote } from '@/lib/server/enquiry-quote-create';
+import { localMutation, managerOnly, PilotError, pilotFailure } from '@/lib/server/workbooks-access';
+import { withFinanceDb, type FinanceDb } from '@/lib/server/job-finance-db';
+import { VIEW_AS_ROLE_COOKIE_NAME, VIEW_AS_TEAM_COOKIE_NAME } from '@/lib/utils/view-as-cookie';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { ACCEPTED_QUOTE_STATUSES, ACTIVE_QUOTE_STATUS_ORDER, type QuoteStatus } from '@/app/(dashboard)/quotes/types';
@@ -19,7 +26,7 @@ import {
   replaceQuoteCustomerContactRecipients,
   validateSecondaryContactIdsForCustomer,
 } from '@/lib/server/quote-recipient-contacts';
-import { resolveCustomerSiteSelection } from '@/lib/server/customer-sites';
+import { normalizeAddressSnapshot, resolveCustomerSiteSelection } from '@/lib/server/customer-sites';
 import { requireSensitiveModuleAccess } from '@/lib/server/sensitive-module-access';
 import {
   claimQuoteCreate,
@@ -293,6 +300,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  let handover = false;
   try {
     const supabase = await createClient();
     const admin = createAdminClient();
@@ -315,6 +323,7 @@ export async function POST(request: NextRequest) {
       line_items,
       secondary_contact_ids,
       request_id: rawRequestId,
+      enquiry,
       ...quoteData
     } = body as {
       manager_profile_id?: string;
@@ -330,6 +339,17 @@ export async function POST(request: NextRequest) {
       [key: string]: unknown;
     };
     const requestId = typeof rawRequestId === 'string' && rawRequestId.trim() ? rawRequestId.trim() : '';
+    const creatorId = user.id;
+    handover = enquiry !== undefined;
+    const actor = handover ? await enquiryActor() : null;
+    const source = quoteSourceSchema.safeParse(enquiry);
+    if (actor) {
+      localMutation(request);
+      managerOnly(actor);
+      if (actor.id !== user.id) throw new PilotError('Forbidden', 403);
+      if (!source.success || !z.uuid().safeParse(requestId).success || (quoteData.status && quoteData.status !== 'draft'))
+        throw new PilotError('Review the enquiry and save a draft only.');
+    }
 
     const fieldErrors: QuoteFieldErrors = {};
     const customerId = typeof quoteData.customer_id === 'string' ? quoteData.customer_id.trim() : '';
@@ -348,9 +368,12 @@ export async function POST(request: NextRequest) {
     const resolvedSite = await resolveCustomerSiteSelection(admin, {
       customerId: customerId || null,
       customerSiteId,
-      siteAddress: quoteData.site_address,
+      siteAddress: handover ? null : quoteData.site_address,
     });
     Object.assign(fieldErrors, resolvedSite.fieldErrors);
+    if (handover && resolvedSite.siteAddress &&
+        normalizeAddressSnapshot(quoteData.site_address) !== normalizeAddressSnapshot(resolvedSite.siteAddress))
+      throw new PilotError('The site address changed. Refresh and check the enquiry before saving.', 409);
 
     if (!customerId) {
       fieldErrors.customer_id = 'Select a customer.';
@@ -423,6 +446,8 @@ export async function POST(request: NextRequest) {
 
     if (pricingMode === 'itemized') {
       normalizedItems.forEach((item) => {
+        if (handover && item.description.length > 500)
+          fieldErrors[`line_items.${item.originalIndex}.description`] = 'Shorten this description to 500 characters.';
         if (isMeaningfulLineItem(item) && !item.description) {
           fieldErrors[`line_items.${item.originalIndex}.description`] = 'Enter a description for this line item.';
         }
@@ -445,6 +470,7 @@ export async function POST(request: NextRequest) {
 
     const createHash = quoteCreateInputHash({
       ...quoteData,
+      ...(handover ? { enquiry } : {}),
       manager_profile_id: managerProfileId,
       approver_profile_id: normalizedApproverProfileId,
       line_items: normalizedItems,
@@ -453,6 +479,18 @@ export async function POST(request: NextRequest) {
       customer_site_id: resolvedSite.customerSiteId,
       site_address: resolvedSite.siteAddress,
     });
+    if (actor && source.success) {
+      const result = await withFinanceDb(db => createEnquiryQuote(db, {
+        actor, source: source.data, requestId, inputHash: createHash,
+        customerId, siteId: resolvedSite.customerSiteId, address: resolvedSite.siteAddress,
+        contacts: normalizedSecondaryContactIds,
+        viewHeaders: {
+          'x-view-as-role-id': request.cookies.get(VIEW_AS_ROLE_COOKIE_NAME)?.value || '',
+          'x-view-as-team-id': request.cookies.get(VIEW_AS_TEAM_COOKIE_NAME)?.value || '',
+        },
+      }, prepareDraft));
+      return NextResponse.json(result, { status: result.replayed ? 200 : 201, headers: { 'Cache-Control': 'private, no-store' } });
+    }
     let reservedQuoteId: string;
     try {
       const claim = await claimQuoteCreate(admin, {
@@ -483,83 +521,89 @@ export async function POST(request: NextRequest) {
       throw error;
     }
 
-    const managerOption = await getQuoteManagerOption(managerProfileId);
+    async function prepareDraft(quoteId: string, db?: FinanceDb) {
+      const managerOption = await getQuoteManagerOption(managerProfileId);
+      const { data: managerProfile, error: managerProfileError } = await admin
+        .from('profiles')
+        .select('id, full_name')
+        .eq('id', managerProfileId)
+        .single();
+      if (managerProfileError || !managerProfile) {
+        throw managerProfileError || new Error('Unable to load manager profile');
+      }
 
-    const { data: managerProfile, error: managerProfileError } = await admin
-      .from('profiles')
-      .select('id, full_name')
-      .eq('id', managerProfileId)
-      .single();
+      const initials = managerOption?.initials
+        || quoteData.requester_initials
+        || getInitialsFromName(managerProfile.full_name || '');
+      const series = { managerProfileId, fallbackInitials: initials };
+      const { quoteReference } = await (db
+        ? generateQuoteReferenceForManager(series, db)
+        : generateQuoteReferenceForManager(series));
+      const moduleSettings = await loadQuoteModuleSettings(admin);
+      const startAlertDays = normalizedStartAlertDays ?? moduleSettings.default_start_alert_days;
+      const estimatedDurationDays = normalizedEstimatedDurationMinutes ? null
+        : normalizedEstimatedDurationDays ?? (handover ? null : moduleSettings.default_estimated_duration_days);
+      const items = pricingMode === 'attachments_only' ? [] : normalizedItems
+        .filter(item => isMeaningfulLineItem(item))
+        .map(({ originalIndex: _originalIndex, ...item }) => item);
+      const totals = calculateQuoteTotals(items);
 
-    if (managerProfileError || !managerProfile) {
-      throw managerProfileError || new Error('Unable to load manager profile');
+      const insertPayload: Database['public']['Tables']['quotes']['Insert'] = {
+        ...quoteData,
+        customer_id: customerId,
+        customer_site_id: resolvedSite.customerSiteId,
+        id: quoteId,
+        quote_reference: quoteReference,
+        base_quote_reference: quoteReference,
+        quote_thread_id: quoteId,
+        parent_quote_id: null,
+        revision_number: 0,
+        revision_type: 'original',
+        version_label: 'Original',
+        requester_id: managerProfileId,
+        requester_initials: initials,
+        quote_date: normalizeOptionalString(quoteData.quote_date) || undefined,
+        attention_name: normalizeOptionalString(quoteData.attention_name),
+        attention_email: normalizeOptionalString(quoteData.attention_email),
+        site_address: resolvedSite.siteAddress,
+        subject_line: normalizeOptionalString(quoteData.subject_line),
+        project_description: normalizeOptionalString(quoteData.project_description),
+        scope: normalizeOptionalString(quoteData.scope),
+        salutation: normalizeOptionalString(quoteData.salutation),
+        validity_days: normalizedValidityDays,
+        manager_name: quoteData.manager_name || managerOption?.profile?.full_name || managerProfile.full_name,
+        manager_email: managerOption?.manager_email || null,
+        approver_profile_id: normalizedApproverProfileId || managerOption?.approver_profile_id || managerProfileId,
+        signoff_name: quoteData.signoff_name || managerOption?.signoff_name || managerProfile.full_name,
+        signoff_title: normalizeOptionalString(quoteData.signoff_title) || managerOption?.signoff_title || null,
+        custom_footer_text: normalizeOptionalString(quoteData.custom_footer_text),
+        version_notes: normalizeOptionalString(quoteData.version_notes),
+        start_date: normalizeOptionalString(quoteData.start_date),
+        start_alert_days: startAlertDays,
+        estimated_duration_days: estimatedDurationDays,
+        estimated_duration_minutes: normalizedEstimatedDurationMinutes,
+        required_staff_count: normalizedRequiredStaffCount,
+        pricing_mode: pricingMode,
+        subtotal: totals.subtotal,
+        total: totals.total,
+        status: (handover ? 'draft' : quoteData.status || 'draft') as QuoteStatus,
+        commercial_status: 'open',
+        created_by: creatorId,
+        updated_by: creatorId,
+      };
+      const rows = items.map(item => ({
+        ...item,
+        quote_id: quoteId,
+        line_total: Math.round(item.quantity * item.unit_rate * 100) / 100,
+      }));
+      return { insertPayload, rows, quoteReference };
     }
 
-    const initials = managerOption?.initials
-      || quoteData.requester_initials
-      || getInitialsFromName(managerProfile.full_name || '');
-
-    const { quoteReference } = await generateQuoteReferenceForManager({
-      managerProfileId,
-      fallbackInitials: initials,
-    });
-
-    const moduleSettings = await loadQuoteModuleSettings(admin);
-    const startAlertDays = normalizedStartAlertDays ?? moduleSettings.default_start_alert_days;
-    const estimatedDurationDays = normalizedEstimatedDurationMinutes ? null : normalizedEstimatedDurationDays ?? moduleSettings.default_estimated_duration_days;
-    const items = pricingMode === 'attachments_only' ? [] : normalizedItems
-      .filter(item => isMeaningfulLineItem(item))
-      .map(({ originalIndex: _originalIndex, ...item }) => item);
-    const totals = calculateQuoteTotals(items);
     const quoteId = reservedQuoteId;
-
-    const insertPayload = {
-      ...quoteData,
-      customer_id: customerId,
-      customer_site_id: resolvedSite.customerSiteId,
-      id: quoteId,
-      quote_reference: quoteReference,
-      base_quote_reference: quoteReference,
-      quote_thread_id: quoteId,
-      parent_quote_id: null,
-      revision_number: 0,
-      revision_type: 'original',
-      version_label: 'Original',
-      requester_id: managerProfileId,
-      requester_initials: initials,
-      quote_date: normalizeOptionalString(quoteData.quote_date) || undefined,
-      attention_name: normalizeOptionalString(quoteData.attention_name),
-      attention_email: normalizeOptionalString(quoteData.attention_email),
-      site_address: resolvedSite.siteAddress,
-      subject_line: normalizeOptionalString(quoteData.subject_line),
-      project_description: normalizeOptionalString(quoteData.project_description),
-      scope: normalizeOptionalString(quoteData.scope),
-      salutation: normalizeOptionalString(quoteData.salutation),
-      validity_days: normalizedValidityDays,
-      manager_name: quoteData.manager_name || managerOption?.profile?.full_name || managerProfile.full_name,
-      manager_email: managerOption?.manager_email || null,
-      approver_profile_id: normalizedApproverProfileId || managerOption?.approver_profile_id || managerProfileId,
-      signoff_name: quoteData.signoff_name || managerOption?.signoff_name || managerProfile.full_name,
-      signoff_title: normalizeOptionalString(quoteData.signoff_title) || managerOption?.signoff_title || null,
-      custom_footer_text: normalizeOptionalString(quoteData.custom_footer_text),
-      version_notes: normalizeOptionalString(quoteData.version_notes),
-      start_date: normalizeOptionalString(quoteData.start_date),
-      start_alert_days: startAlertDays,
-      estimated_duration_days: estimatedDurationDays,
-      estimated_duration_minutes: normalizedEstimatedDurationMinutes,
-      required_staff_count: normalizedRequiredStaffCount,
-      pricing_mode: pricingMode,
-      subtotal: totals.subtotal,
-      total: totals.total,
-      status: (quoteData.status || 'draft') as QuoteStatus,
-      commercial_status: 'open',
-      created_by: user.id,
-      updated_by: user.id,
-    };
-
+    const { insertPayload, rows, quoteReference } = await prepareDraft(quoteId);
     const { error: insertError } = await supabase
       .from('quotes')
-      .insert(insertPayload as Database['public']['Tables']['quotes']['Insert']);
+      .insert(insertPayload);
     if (insertError) {
       if (insertError.code === '23505') {
         await completeQuoteCreateRequest(admin, {
@@ -581,17 +625,7 @@ export async function POST(request: NextRequest) {
       throw insertError;
     }
 
-    if (items.length > 0) {
-      const rows = items.map((item, index) => ({
-        quote_id: quoteId,
-        description: item.description || '',
-        quantity: Number(item.quantity || 0),
-        unit: item.unit || '',
-        unit_rate: Number(item.unit_rate || 0),
-        line_total: Math.round(Number(item.quantity || 0) * Number(item.unit_rate || 0) * 100) / 100,
-        sort_order: item.sort_order ?? index,
-      }));
-
+    if (rows.length > 0) {
       const { error: lineItemError } = await supabase.from('quote_line_items').insert(rows);
       if (lineItemError) throw lineItemError;
     }
@@ -642,13 +676,21 @@ export async function POST(request: NextRequest) {
       },
     }, { status: 201 });
   } catch (error) {
-    console.error('Error creating quote:', error);
     if (isQuoteCreateRequestReuseError(error)) {
       return NextResponse.json(
         { error: 'This create request was already used with different details.' },
         { status: 409 }
       );
     }
+    if (handover) {
+      if (error instanceof Error && 'code' in error) {
+        if (error.code === '42501') return pilotFailure(new PilotError('Quote access required.', 403));
+        if (['23505','40P01','55P03','40001'].includes(String(error.code)))
+          return pilotFailure(new PilotError('Quote conflict. Refresh the enquiry and check its link before retrying.', 409));
+      }
+      return pilotFailure(error);
+    }
+    console.error('Error creating quote:', error);
     const message = error instanceof Error ? error.message : 'Unable to create this quote right now.';
     return NextResponse.json({ error: message }, { status: 500 });
   }

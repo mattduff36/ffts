@@ -32,6 +32,11 @@ const {
   mockCompleteQuoteCreateRequest: vi.fn(),
 }));
 
+const handover = vi.hoisted(() => ({ actor: vi.fn(), transaction: vi.fn(), sensitive: vi.fn().mockResolvedValue(null) }));
+vi.mock('@/lib/server/enquiries-access', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/server/enquiries-access')>(), enquiryActor: handover.actor,
+}));
+vi.mock('@/lib/server/job-finance-db', () => ({ withFinanceDb: handover.transaction }));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: mockCreateClient,
 }));
@@ -41,7 +46,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 }));
 
 vi.mock('@/lib/server/sensitive-module-access', () => ({
-  requireSensitiveModuleAccess: vi.fn().mockResolvedValue(null),
+  requireSensitiveModuleAccess: handover.sensitive,
 }));
 
 vi.mock('@/lib/server/quote-create-idempotency', async () => {
@@ -550,6 +555,67 @@ describe('POST /api/quotes', () => {
         status: 'not_invoiced',
       },
     });
+  });
+
+  it('denies direct enquiry creates without Quotes, office access, review or draft-only intent', async () => {
+    mockCreateClient.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: 'office' } } }) } });
+    const post = (reviewed = true, status = 'draft') => POST(new NextRequest('http://localhost/api/quotes', {
+      method: 'POST', body: JSON.stringify({ request_id: '11111111-1111-4111-8111-111111111111', status,
+        enquiry: { id: '22222222-2222-4222-8222-222222222222', token: 'b'.repeat(64), reviewed } }),
+    }));
+    handover.sensitive.mockResolvedValueOnce(new Response(null, { status: 428 }));
+    expect((await post()).status).toBe(428);
+    expect(handover.actor).not.toHaveBeenCalled();
+    handover.actor.mockResolvedValue({ id: 'office', manager: false });
+    expect((await post()).status).toBe(403);
+    handover.actor.mockResolvedValue({ id: 'office', manager: true });
+    expect((await post(false)).status).toBe(400);
+    expect((await post(true, 'sent')).status).toBe(400);
+    expect(handover.transaction).not.toHaveBeenCalled();
+    expect(mockClaimQuoteCreate).not.toHaveBeenCalled();
+  });
+
+  it('uses the transaction for reviewed enquiry drafts, not direct creation or default durations', async () => {
+    const { digest } = await import('@/lib/server/enquiries-access');
+    const id = '22222222-2222-4222-8222-222222222222';
+    const site = { id: 'site', customer_id: 'customer', address_line_1: 'South lane', is_active: true };
+    const quote = { id: 'draft', quote_reference: '80000-MD' };
+    mockCreateClient.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: 'office' } } }) } });
+    const lookup = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      single: async () => ({ data: { full_name: 'Manager' } }), maybeSingle: async () => ({ data: site }) };
+    mockCreateAdminClient.mockReturnValue({ from: () => lookup });
+    handover.actor.mockResolvedValue({ id: 'office', manager: true });
+    mockLoadQuoteModuleSettings.mockResolvedValue({ default_estimated_duration_days: 5 });
+    const query = vi.fn(async (sql: string, _args: unknown[]) => {
+      const rows = sql.includes('request_claim') ? [{ reserved_quote_id: quote.id, replayed: false }] :
+        sql.includes('WHERE r.id=$1') ? [{ id, token: 'v1', status: 'Complete', site_id: site.id, customer_id: site.customer_id }] :
+        sql.includes('FROM public.customer_sites') ? [site] :
+        sql.includes('FROM public.quotes WHERE') ? [quote] : [];
+      return { rows, rowCount: rows.length };
+    });
+    handover.transaction.mockImplementation(work => work({ query }));
+    const post = (address: string) => POST(new NextRequest('http://localhost/api/quotes', {
+      method: 'POST', body: JSON.stringify({
+        request_id: '11111111-1111-4111-8111-111111111111', enquiry: { id, token: digest('v1'), reviewed: true },
+        customer_id: site.customer_id, customer_site_id: site.id, site_address: address, manager_profile_id: 'manager',
+        quote_date: '2026-12-22', validity_days: 30, attention_name: 'Example', attention_email: 'test@example.test',
+        subject_line: 'Oak', project_description: 'Reduce', scope: 'T1', accepted: true, quote_thread_id: 'forged',
+        line_items: [{ description: 'T1', quantity: 1, unit_rate: 20 }],
+      }),
+    }));
+    expect((await post('Superseded address')).status).toBe(409);
+    expect(handover.transaction).not.toHaveBeenCalled();
+    const response = await post(site.address_line_1);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ quote, replayed: false });
+    const [sql, values] = query.mock.calls.find(([text]) => text.includes('INSERT INTO public.quotes ('))!;
+    const names = sql.slice(sql.indexOf('(') + 1, sql.indexOf(')')).split(',');
+    expect(names).not.toContain('accepted');
+    expect(values[names.indexOf('estimated_duration_days')]).toBeNull();
+    expect(values[names.indexOf('quote_thread_id')]).toBe(quote.id);
+    expect(values[names.indexOf('status')]).toBe('draft');
+    expect(mockClaimQuoteCreate).not.toHaveBeenCalled();
+    expect(mockGenerateQuoteReferenceForManager).toHaveBeenCalledWith(expect.anything(), { query });
   });
 
   it('returns field errors when required draft fields are missing', async () => {

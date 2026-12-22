@@ -136,8 +136,11 @@ export function IntakeForm({ item, user, book, save, back, busy }: {
             value={watch('referral')} change={v => setValue('referral', v, { shouldDirty: true })} />
           {!item?.job_id && personField}
         </div>
-        <label className="block">Request<Textarea required maxLength={8000} {...register('request')} /></label>
-        <label className="block">Notes (optional)<Textarea maxLength={8000} {...register('notes')} /></label>
+        <label className="block">Request (may be used in a customer quote)<Textarea required maxLength={8000} {...register('request')} /></label>
+        <label className="block">Notes (office only)<Textarea maxLength={8000} {...register('notes')} /></label>
+        <p className="text-sm text-amber-200">Assigned staff cannot see existing gate codes in Notes. Move only approved access instructions to Additional information. Neither field is copied to quotes.</p>
+        <label className="block">Additional information (visible to assigned staff)
+          <Textarea maxLength={8000} {...register('additionalInformation')} /></label>
         <fieldset><legend className="font-medium">Required surveys</legend>
           {templates.map(t => <label key={t.id} className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={required.includes(t.id)} onChange={e =>

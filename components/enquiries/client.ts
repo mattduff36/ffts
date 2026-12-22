@@ -1,5 +1,11 @@
 import { WorkbookRequestError } from '@/components/workbooks/Library';
 import type { Change } from '@/lib/enquiries';
+import { useAuth } from '@/lib/hooks/useAuth';
+
+export function useEnquiryScope() {
+  const { user, isAdmin, isManager, effectiveRole, isViewingAs } = useAuth();
+  return [user?.id, isAdmin, isManager, effectiveRole?.name, effectiveRole?.team_id, isViewingAs].join(':');
+}
 
 export type Save = (input: Change, file?: File) => Promise<void>;
 export const isConflict = (error: unknown) => error instanceof WorkbookRequestError && error.status === 409;

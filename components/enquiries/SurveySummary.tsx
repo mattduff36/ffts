@@ -2,12 +2,11 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useAuth } from '@/lib/hooks/useAuth';
 import type { Details, Enquiry } from '@/lib/enquiries';
 import type { WorkbookRun } from '@/lib/workbooks/model';
 import { surveyRows } from '@/lib/enquiry-review';
 import { WorkbookPhotos } from '@/components/workbooks/PhotoViewer';
-import { read } from './client';
+import { read, useEnquiryScope } from './client';
 
 export function SurveyReport({ run }: { run: WorkbookRun }) {
   return <div className="space-y-3 break-words">
@@ -24,15 +23,15 @@ export function SurveyReport({ run }: { run: WorkbookRun }) {
 }
 
 function Submitted({ item, id }: { item: Enquiry; id: string }) {
-  const { user } = useAuth();
+  const scope = useEnquiryScope();
   const result = useQuery({
-    queryKey: ['submitted-enquiry', user?.id, item.id, item.token, id],
-    queryFn: () => read<Details>(`id=${item.id}&run=${id}`),
+    queryKey: ['submitted-enquiry', scope, item.id, item.token, id],
+    queryFn: async () => (await read<Details>(`id=${item.id}&run=${id}`)).run ?? null,
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
   if (result.isError) return <p role="alert">Could not open survey. <button type="button" className="underline" onClick={() => result.refetch()}>Retry</button></p>;
-  if (!result.data?.run) return <p role="status">Loading submitted answers…</p>;
-  return <SurveyReport run={result.data.run} />;
+  if (!result.data) return <p role="status">Loading submitted answers…</p>;
+  return <SurveyReport run={result.data} />;
 }
 
 export function SurveySummary({ item }: { item: Enquiry }) {

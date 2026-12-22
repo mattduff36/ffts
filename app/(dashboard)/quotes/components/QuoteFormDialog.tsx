@@ -42,6 +42,7 @@ import {
 import type { Quote, QuoteAttachment, QuoteFormData, QuoteFormSubmitIntent, QuoteLineItem, QuoteManagerOption } from '../types';
 import { CustomerSiteFormDialog } from '@/app/(dashboard)/customers/components/CustomerSiteFormDialog';
 import { quoteContactDefaults, type SiteContacts } from '@/lib/quotes/site-contacts';
+import type { EnquiryQuoteDefaults } from '@/lib/server/enquiry-quote-defaults';
 import type { CustomerSite } from '@/app/(dashboard)/customers/types';
 
 interface Customer {
@@ -97,6 +98,7 @@ interface QuoteFormDialogProps {
   initialCustomerId?: string | null;
   initialSiteId?: string;
   enquiryContext?: React.ReactNode;
+  enquiryDefaults?: EnquiryQuoteDefaults;
   createdCustomerId?: string | null;
   onCreatedCustomerApplied?: () => void;
   onAddCustomer?: () => void;
@@ -203,6 +205,7 @@ export function QuoteFormDialog({
   initialCustomerId,
   initialSiteId,
   enquiryContext,
+  enquiryDefaults,
   createdCustomerId,
   onCreatedCustomerApplied,
   onAddCustomer,
@@ -265,7 +268,9 @@ export function QuoteFormDialog({
   const [customerSearch, setCustomerSearch] = useState('');
   const [initialDirtySnapshot, setInitialDirtySnapshot] = useState('');
   const [initializedDialogKey, setInitializedDialogKey] = useState<string | null>(null);
+  const [reviewedSnapshot, setReviewedSnapshot] = useState<string | null>(null);
   const currentDirtySnapshot = buildQuoteFormDirtySnapshot(form, attachmentFiles);
+  const reviewedCopy = reviewedSnapshot === currentDirtySnapshot;
   const isFormDirty = open && Boolean(initialDirtySnapshot) && currentDirtySnapshot !== initialDirtySnapshot;
   const {
     contentRef,
@@ -463,6 +468,7 @@ export function QuoteFormDialog({
     }
 
     editedContactFields.current.clear();
+    setReviewedSnapshot(null);
     setFieldErrors({});
     setSubmitError(null);
     setAttachmentActionError(null);
@@ -530,7 +536,7 @@ export function QuoteFormDialog({
         start_date: '',
         start_alert_days: '',
         estimated_duration_days: '',
-    estimated_duration_hours: '',
+        estimated_duration_hours: '',
         required_staff_count: '',
         secondary_contact_ids: [],
         line_items: [{ ...EMPTY_LINE_ITEM }],
@@ -543,10 +549,20 @@ export function QuoteFormDialog({
         const site = customer?.sites?.find(s => s.id === initialSiteId && s.is_active);
         next.customer_id = initialCustomerId;
         next.customer_site_id = site?.id || '';
-        Object.assign(next, quoteContactDefaults(customer, site));
+        const hasSiteContact = site?.primary_contact_name?.trim() || site?.primary_contact_email?.trim();
+        Object.assign(next, quoteContactDefaults(enquiryDefaults && hasSiteContact ? undefined : customer, site));
         next.validity_days = customer?.default_validity_days || 30;
         next.site_address = site ? buildAddress(site) : initialSiteId ? '' : buildAddress(customer);
         next.secondary_contact_ids = [];
+      }
+      if (enquiryDefaults) {
+        next.subject_line = enquiryDefaults.title;
+        next.project_description = enquiryDefaults.summary;
+        next.scope = enquiryDefaults.scope;
+        next.required_staff_count = enquiryDefaults.staff ?? '';
+        next.estimated_duration_hours = enquiryDefaults.duration ?? '';
+        if (enquiryDefaults.descriptions.length) next.line_items = enquiryDefaults.descriptions.map((description, sort_order) =>
+          ({ ...EMPTY_LINE_ITEM, description, sort_order }));
       }
 
       setForm(next);
@@ -554,7 +570,7 @@ export function QuoteFormDialog({
     }
     setInitializedDialogKey(dialogKey);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quote, open, profile, defaultManager, initialCustomerId, initialSiteId, customers, dialogKey, initializedDialogKey]);
+  }, [quote, open, profile, defaultManager, initialCustomerId, initialSiteId, customers, dialogKey, initializedDialogKey, enquiryDefaults]);
 
   function updateField<K extends keyof QuoteFormData>(key: K, value: QuoteFormData[K]) {
     if (key === 'attention_name' || key === 'attention_email' || key === 'salutation') {
@@ -832,7 +848,7 @@ export function QuoteFormDialog({
   ));
   const contactEmailDisplay = selectedSecondaryContacts.length > 0
     ? `${form.attention_email || selectedCustomer?.contact_email || 'Primary email'}, plus ${selectedSecondaryContacts.length} more...`
-    : form.attention_email || selectedCustomer?.contact_email || 'Select primary contact email';
+    : form.attention_email || (!enquiryDefaults && selectedCustomer?.contact_email) || 'Select primary contact email';
   const areCustomerDependentFieldsDisabled = !form.customer_id;
   const customerDependentContactEmailDisplay = areCustomerDependentFieldsDisabled ? '' : contactEmailDisplay;
 
@@ -843,6 +859,10 @@ export function QuoteFormDialog({
   const markAsSentRecipientEmail = (form.attention_email || selectedCustomer?.contact_email || '').trim();
 
   async function persistQuote(intent: QuoteFormSubmitIntent) {
+    if (enquiryDefaults && !reviewedCopy) {
+      setSubmitError('Review the recipient, customer wording and pricing before saving.');
+      return;
+    }
     if (initialSiteId && (!initializedDialogKey || form.customer_site_id !== initialSiteId ||
       form.customer_id !== initialCustomerId || intent === 'mark_as_sent')) {
       setSubmitError('Check the enquiry customer and site before saving this draft.');
@@ -936,8 +956,10 @@ export function QuoteFormDialog({
           {enquiryContext && <aside className="my-3 rounded-lg border border-slate-600 p-3">
             {enquiryContext}
             {!initializedDialogKey ? <p role="status">Waiting for the enquiry customer and saved sites…</p>
-              : form.customer_site_id !== initialSiteId && <p role="alert">Select the original active enquiry site before saving.</p>}
-            <p className="mt-2 text-sm">Save a draft, then link it in Enquiries. Office review takes place before sending.</p>
+              : form.customer_site_id !== initialSiteId && <p role="alert">The saved site is unavailable. Check the active site and reopen this enquiry.</p>}
+            <p className="mt-2 text-sm">Saving links the draft to this enquiry. Office review takes place before sending.</p>
+            {initializedDialogKey && (!form.attention_name || !form.attention_email) &&
+              <p className="text-amber-200">Contact incomplete. Check the recipient name and email.</p>}
           </aside>}
           {submitError ? (
             <div className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-100">
@@ -966,6 +988,7 @@ export function QuoteFormDialog({
                       type="button"
                       variant="outline"
                       aria-expanded={customerDropdownOpen}
+                      disabled={Boolean(enquiryDefaults)}
                       aria-invalid={!!fieldErrors.customer_id}
                       onClick={() => setCustomerDropdownOpen(current => !current)}
                       className={cn(
@@ -1048,7 +1071,7 @@ export function QuoteFormDialog({
                   <Select
                     value={form.customer_site_id}
                     onValueChange={handleSiteChange}
-                    disabled={areCustomerDependentFieldsDisabled}
+                    disabled={areCustomerDependentFieldsDisabled || Boolean(enquiryDefaults)}
                   >
                     <SelectTrigger
                       className={getSelectClassName('customer_site_id')}
@@ -1215,6 +1238,7 @@ export function QuoteFormDialog({
                 <Label>Site Address Snapshot *</Label>
                 <Textarea
                   value={form.site_address}
+                  readOnly={Boolean(enquiryDefaults)}
                   onChange={e => updateField('site_address', e.target.value)}
                   rows={3}
                   required
@@ -1567,16 +1591,22 @@ export function QuoteFormDialog({
             </div>
           </div>
 
-          <DialogFooter className="gap-2">
+          {enquiryDefaults && <label className="flex min-h-11 items-center gap-2 py-3">
+            <input type="checkbox" disabled={!initializedDialogKey || saving} checked={reviewedCopy}
+              onChange={e => setReviewedSnapshot(e.target.checked ? currentDirtySnapshot : null)} />
+            I have checked the recipient, customer wording and pricing for this draft.
+          </label>}
+          <DialogFooter className={cn('gap-2', enquiryDefaults && 'sticky bottom-0 z-10 bg-slate-900 py-3')}>
             <Button type="button" variant="outline" onClick={discard} disabled={saving} className="border-slate-600 text-muted-foreground">
               {isFormDirty ? 'Discard Changes' : 'Cancel'}
             </Button>
             <Button
               type="submit"
-              disabled={saving || Boolean(initialSiteId && !initializedDialogKey)}
+              disabled={saving || Boolean(initialSiteId && !initializedDialogKey) ||
+                Boolean(enquiryDefaults && (!reviewedCopy || form.customer_site_id !== initialSiteId))}
               className="bg-brand-yellow text-slate-900 hover:bg-brand-yellow/90 font-semibold"
             >
-              {saving ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...</> : 'Save'}
+              {saving ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...</> : enquiryDefaults ? 'Save and link draft' : 'Save'}
             </Button>
             {canMarkAsSent ? (
               <Button

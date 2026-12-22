@@ -99,6 +99,29 @@ describe('QuoteFormDialog', () => {
     expect(screen.queryByRole('button', {name: 'Mark as Sent'})).toBeNull();
   });
 
+  it('keeps reviewed survey copy editable and avoids mixing a partial site contact with another email', () => {
+    mockUseAuth.mockReturnValue({ profile: { id: 'manager-1' } });
+    const defaults = { title: 'T1', scope: 'T1 scope', summary: 'T1 work', descriptions: ['T1 — Reduce', 'T2 — Prune'],
+      duration: 1.5, staff: 2, estimates: [], warnings: [] };
+    const props = { ...baseProps, initialCustomerId: 'customer-1', initialSiteId: 'site-2', enquiryDefaults: defaults,
+      enquiryContext: <p>Internal context</p> };
+    const sites = [{ id: 'site-1', is_active: true, site_name: 'First' },
+      { id: 'site-2', is_active: true, site_name: 'Second', address_line_1: 'South lane', primary_contact_name: 'Site contact' }];
+    const customers = [{ ...baseProps.customers[0], sites } as never];
+    const { rerender } = render(<QuoteFormDialog {...props} customers={customers} />);
+    expect(screen.getByLabelText('Site address')).toHaveValue('South lane');
+    expect(screen.getByText(/Contact incomplete/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Estimated Duration (hours)')).toHaveValue(1.5);
+    expect(screen.getByDisplayValue('T2 — Prune')).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Save and link draft' });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByDisplayValue('T1 scope'), { target: { value: 'Manual wording' } });
+    rerender(<QuoteFormDialog {...props} customers={[...customers]} enquiryDefaults={{ ...defaults, scope: 'Late' }} />);
+    expect(screen.getByDisplayValue('Manual wording')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/I have checked the recipient/));
+    expect(save).toBeEnabled();
+  });
+
   it('retains the saved site when the native select emits an empty value during an options refresh', () => {
     mockUseAuth.mockReturnValue({ profile: { id: 'manager-1' } });
     const site = { id: 'site-1', customer_id: 'customer-1', site_name: 'Woodland', is_active: true };

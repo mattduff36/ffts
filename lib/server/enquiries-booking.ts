@@ -10,7 +10,7 @@ import type { RecordRow } from './enquiries-access';
 
 export async function validatePerson(db: FinanceDb, id: string | null) {
   if (id && !(await db.query(`SELECT id FROM public.profiles WHERE id=$1
-    AND is_placeholder=false AND role_id IS NOT NULL AND full_name IS NOT NULL`, [id])).rowCount)
+    AND is_placeholder=false AND role_id IS NOT NULL AND full_name NOT ILIKE '%(Deleted User)%'`, [id])).rowCount)
     throw new PilotError('Choose an available employee.');
 }
 

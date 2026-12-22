@@ -274,7 +274,7 @@ function Summary({ item, manager }: { item: Enquiry; manager: boolean }) {
     <p className="whitespace-pre-wrap">{i.request}</p>
     {i.additionalInformation && <p className="whitespace-pre-wrap">Additional information: {i.additionalInformation}</p>}
     {manager && i.notes && <p className="whitespace-pre-wrap text-slate-300">Notes (office only): {i.notes}</p>}
-    {manager && i.notes && !closed(item.status) && <p className="text-sm text-amber-200">Staff cannot see gate codes in Notes. Edit this enquiry to move approved instructions to Additional information.</p>}
+    {manager && i.notes && !i.additionalInformation && !closed(item.status) && <p className="text-sm text-amber-200">Use Additional information for access instructions that staff need on site.</p>}
     <p>Assigned to: {item.owners.join(', ') || 'Unassigned'}</p>
     {item.completed_at && <p>Completed by {item.completed_by_name || 'Unknown user'} · {display(getScheduleVisitDate(item.completed_at))} · {formatScheduleVisitTime(item.completed_at)}</p>}
     {item.starts_at && item.ends_at && <p>Quoting visit · {display(getScheduleVisitDate(item.starts_at))} · {formatScheduleVisitTime(item.starts_at)}–{formatScheduleVisitTime(item.ends_at)}</p>}
@@ -293,7 +293,7 @@ function Actions({ item, manager, save }: { item: Enquiry; manager: boolean; sav
     {active(item.status) && <>
       {item.status !== 'In progress' && <Button className={styles.outline} onClick={() => save({ action: 'start' })}>Start work</Button>}
       <Button className={styles.primary} disabled={!!missing.length} onClick={() => setConfirm('complete')}>Complete enquiry</Button>
-      {!!missing.length && <span>Submit {missing.length} required survey(s) first.</span>}
+      {!!missing.length && <span>Submit {missing.length === 1 ? 'the required survey' : `${missing.length} required surveys`} first.</span>}
     </>}
     {manager && <>
       <Button className={styles.outline} onClick={() => save({ action: item.status === 'On hold' ? 'resume' : 'hold' })}>{item.status === 'On hold' ? 'Resume' : 'Put on hold'}</Button>

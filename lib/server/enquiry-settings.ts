@@ -24,7 +24,7 @@ export async function savePolicy(db: FinanceDb, actor: Actor, input: unknown) {
   if (types.some(t => t.required.some(id => !available.has(id))))
     throw new PilotError('Choose currently published workbooks.');
   const employees = await db.query(`SELECT id FROM public.profiles WHERE id=ANY($1::uuid[])
-    AND is_placeholder=false AND role_id IS NOT NULL AND full_name IS NOT NULL`, [estimators]);
+    AND is_placeholder=false AND role_id IS NOT NULL AND full_name NOT ILIKE '%(Deleted User)%'`, [estimators]);
   if (employees.rowCount !== estimators.length) throw new PilotError('Choose eligible employees.');
   await db.query('INSERT INTO enquiries.settings_history (revision,types,estimators,actor) VALUES ($1,$2,$3,$4)',
     [revision + 1, JSON.stringify(types), estimators, actor.id]);

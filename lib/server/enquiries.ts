@@ -17,7 +17,7 @@ export async function directory(db: FinanceDb, actor: Actor): Promise<Directory>
   return {
     types: (await policy(db)).types,
     employees: (await db.query<Choice>(`SELECT id,full_name AS name FROM public.profiles
-      WHERE is_placeholder=false AND role_id IS NOT NULL AND full_name IS NOT NULL ORDER BY full_name`)).rows,
+      WHERE is_placeholder=false AND role_id IS NOT NULL AND full_name NOT ILIKE '%(Deleted User)%' ORDER BY full_name`)).rows,
     customers: (await db.query<Directory['customers'][number]>(`SELECT c.id,c.company_name AS name,
       concat_ws(' · ',nullif(trim(c.contact_name),''),nullif(trim(c.contact_phone),''),nullif(trim(c.contact_email),'')) AS contact,
       coalesce(json_agg(json_build_object('id',s.id,'name',concat_ws(' · ',s.site_name,s.postcode))

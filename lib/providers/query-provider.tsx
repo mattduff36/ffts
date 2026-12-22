@@ -121,7 +121,7 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <ActiveQueryRefresh client={queryClient} />
       {children}
-      {process.env.NODE_ENV === 'development' && !pathname?.startsWith('/workbooks') ? <ReactQueryDevtools initialIsOpen={false} /> : null}
+      {process.env.NODE_ENV === 'development' && !pathname?.startsWith('/workbooks') && !pathname?.startsWith('/enquiries') && !pathname?.startsWith('/scheduling/my') ? <ReactQueryDevtools initialIsOpen={false} /> : null}
     </QueryClientProvider>
   );
 }

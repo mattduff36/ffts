@@ -142,7 +142,7 @@ export function IntakeForm({ item, user, book, save, back, busy }: {
         </div>
         <label className="block">Request (may be used in a customer quote)<Textarea required maxLength={8000} {...register('request')} /></label>
         <label className="block">Notes (office only)<Textarea maxLength={8000} {...register('notes')} /></label>
-        <p className="text-sm text-amber-200">Assigned staff cannot see existing gate codes in Notes. Move only approved access instructions to Additional information. Neither field is copied to quotes.</p>
+        <p className="text-sm text-amber-200">Use Additional information for instructions staff need on site. Neither field is copied to quotes.</p>
         <label className="block">Additional information (visible to assigned staff)
           <Textarea maxLength={8000} {...register('additionalInformation')} /></label>
         <label className="block">Site pin (optional latitude, longitude)

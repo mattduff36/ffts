@@ -137,6 +137,9 @@ describe('Office queue', () => {
     mount(<Enquiries />);
     await screen.findByText('Awaiting quote', { selector: 'span' });
     fireEvent.click(screen.getByText('ENQ-1'));
+    const choose = await screen.findByText('Choose an existing quote');
+    expect(matches).toBe(0);
+    fireEvent.click(choose);
     await screen.findByRole('option', { name: /Q1-R1 .*Tree work .*£1,234.50 .*21\/12\/2026 .*Draft/ });
     const link = screen.getByText('Link existing quote');
     expect(link.hasAttribute('disabled')).toBe(true);
@@ -147,6 +150,7 @@ describe('Office queue', () => {
     expect(lost).toBe(false);
     fireEvent.click(screen.getByText('Confirm link'));
     await screen.findByText('Quote link conflict.');
+    fireEvent.click(await screen.findByText('Choose an existing quote'));
     await screen.findByText('No matching quotes.');
     expect(details).toBe(2);
     expect(matches).toBe(2);
@@ -186,6 +190,7 @@ describe('Office queue', () => {
       .mockImplementationOnce(async () => json([quote]));
     mount(<Enquiries />);
     fireEvent.click(await screen.findByText('ENQ-1'));
+    fireEvent.click(await screen.findByText('Choose an existing quote'));
     fireEvent.click(await screen.findByText('Refresh enquiry'));
     await screen.findByRole('link', { name: /Q1-R1/ });
     expect(screen.queryByText('Link quote')).toBeNull();

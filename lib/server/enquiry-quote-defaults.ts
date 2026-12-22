@@ -1,4 +1,6 @@
 import 'server-only';
+import { latestEstimate } from './enquiry-settings';
+import type { Estimate } from '@/lib/enquiry-settings';
 import type { WorkbookRun } from '@/lib/workbooks/model';
 import { joeTemplate } from '@/lib/workbooks/template';
 import { inheritedAnswers, textValue, visibleAnswers } from '@/lib/workbooks/validation';
@@ -35,7 +37,7 @@ function workItems(run: WorkbookRun) {
   });
 }
 
-export function draftDefaults(request: string, submitted: WorkbookRun[]) {
+export function draftDefaults(request: string, submitted: WorkbookRun[], manual?: Estimate | null) {
   const sections = submitted.map(workItems);
   const items = sections.flat();
   const descriptions = submitted.length ? items.map(i => i.description).filter(Boolean) : [request.trim()].filter(Boolean);
@@ -46,11 +48,14 @@ export function draftDefaults(request: string, submitted: WorkbookRun[]) {
   if (descriptions.some(d => d.length > 500)) warnings.push('Shorten long line items. The full text is in the scope.');
   const crew = items[0]?.crew;
   const hours = items[0]?.hours;
-  const staff = crew && Number.isInteger(crew) && crew <= 20 && sections.every(s => s.length) &&
+  const staff = manual?.crew ? (manual.crew <= 20 ? manual.crew : null) : crew && Number.isInteger(crew) && crew <= 20 && sections.every(s => s.length) &&
     items.every(i => i.crew === crew) ? crew : null;
   // Work items may run concurrently; neither summing nor taking the longest is safe.
-  const duration = items.length === 1 && submitted.length === 1 && hours && hours <= 1680 &&
+  const duration = manual?.site != null
+    ? (manual.site > 0 && manual.site <= 1680 * 60 ? manual.site / 60 : null)
+    : items.length === 1 && submitted.length === 1 && hours && hours <= 1680 &&
     Number.isInteger(hours * 60) && !items[0].resources ? hours : null;
+  if (manual?.crew || manual?.site) warnings.push('Whole-job figures take priority over item estimates. Check crew and on-site hours. Travel is separate.');
   if (!staff) warnings.push('Crew size missing, invalid or conflicting. Check required staff.');
   if (!duration) warnings.push('Job duration missing or unclear. Check hours and overlapping work before setting a duration.');
   return {
@@ -68,5 +73,5 @@ export async function enquiryDefaults(db: FinanceDb, actor: Actor, id: string, t
   if (row.status !== 'Complete' || row.quote_id || row.token !== token) throw stale();
   const { rows } = await db.query<{ body: WorkbookRun }>(
     'SELECT body FROM enquiries.surveys WHERE enquiry_id=$1 AND submitted_at IS NOT NULL ORDER BY id', [id]);
-  return draftDefaults(row.intake.request, rows.map(s => s.body));
+  return draftDefaults(row.intake.request, rows.map(s => s.body), await latestEstimate(db, id));
 }

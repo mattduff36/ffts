@@ -1,5 +1,6 @@
 import { reviewState } from './enquiry-checks';
 import 'server-only';
+import { policy, checkType, estimateAccess, latestEstimate, recordEstimate } from './enquiry-settings';
 import { createHash } from 'node:crypto';
 import { allowedChange, type Card, type Change, type Choice, type Directory, type QueueFilter, type QuoteLink } from '@/lib/enquiries';
 import type { FinanceDb } from './job-finance-db';
@@ -14,6 +15,7 @@ async function options(db: FinanceDb) {
 export async function directory(db: FinanceDb, actor: Actor): Promise<Directory> {
   managerOnly(actor);
   return {
+    types: (await policy(db)).types,
     employees: (await db.query<Choice>(`SELECT id,full_name AS name FROM public.profiles
       WHERE is_placeholder=false AND role_id IS NOT NULL AND full_name IS NOT NULL ORDER BY full_name`)).rows,
     customers: (await db.query<Directory['customers'][number]>(`SELECT c.id,c.company_name AS name,
@@ -65,7 +67,7 @@ export async function linkedQuotes(db: FinanceDb, actor: Actor, ids: string[]) {
     WHERE q.id=ANY($1::uuid[])
     ORDER BY (linked.id=q.id) DESC,r.number DESC`, [ids])).rows;
 }
-export async function details(db: FinanceDb, actor: Actor, id: string, run: string | null) {
+export async function details(db: FinanceDb, actor: Actor, id: string, run: string | null, quoteAccess = false) {
   const row = await current(db, actor, id);
   const { quote_id, visit_id: _visit, intake, ...item } = row;
   const { contact, request, received, expected, additionalInformation } = intake;
@@ -74,7 +76,9 @@ export async function details(db: FinanceDb, actor: Actor, id: string, run: stri
   return {
     manager: actor.manager, templates: await options(db),
     item: { ...item, contact, request, received,
-      intake: actor.manager ? intake : { contact, request, received, expected, additionalInformation },
+      ...(!run && !history && await estimateAccess(db, actor, quoteAccess)
+        ? { estimate: await latestEstimate(db, id) } : {}),
+      intake: actor.manager ? intake : { contact, request, received, expected, additionalInformation, typeName: intake.typeName, mapPin: intake.mapPin },
       linked: actor.manager && Boolean(quote_id), files,
       review: actor.manager && row.status === 'Complete' ? await reviewState(db, id) : undefined,
       surveys: (await surveyCards(db, id)).filter(s => !history || s.submitted) },
@@ -96,33 +100,39 @@ async function checkSetup(db: FinanceDb, input: Extract<Change, { action: 'edit'
   if (input.required.some(t => !valid.has(t))) throw new PilotError('Choose published surveys.');
   if (input.intake.expected && input.intake.expected < input.intake.received)
     throw new PilotError('Expected date cannot precede the enquiry date.');
+  const typeRequired = await checkType(db, input.intake.typeName, input.required, previous);
+  const intake = { ...input.intake };
+  if (intake.typeName) intake.typeRequired = typeRequired;
+  else delete intake.typeRequired;
+  return intake;
 }
 async function create(db: FinanceDb, actor: Actor, id: string, input: Extract<Change, { action: 'create' }>) {
   managerOnly(actor);
-  await checkSetup(db, input);
+  const intake = await checkSetup(db, input);
   const result = await db.query(`INSERT INTO enquiries.records
     (id,created_by,customer_id,site_id,intake,assignee,status,required)
     SELECT $1,$2,c.id,s.id,$5,$6,$7,$8 FROM public.customers c
     JOIN public.customer_sites s ON c.id=s.customer_id
     WHERE c.id=$3 AND s.id=$4 AND s.is_active AND c.status='active'`,
-    [id, actor.id, input.customer, input.site, input.intake, input.assignee, input.assignee ? 'Assigned' : 'New', input.required]);
+    [id, actor.id, input.customer, input.site, intake, input.assignee, input.assignee ? 'Assigned' : 'New', input.required]);
   if (!result.rowCount) throw new PilotError('Choose an active site belonging to the selected customer.');
   if (input.required.length) {
     const row = await current(db, actor, id);
     for (const template of input.required) await openSurvey(db, row, template);
   }
 }
-async function update(db: FinanceDb, actor: Actor, row: RecordRow, input: Change, request: string, file?: Buffer) {
+async function update(db: FinanceDb, actor: Actor, row: RecordRow, input: Change, request: string, file?: Buffer, quoteAccess = false) {
   if (!allowedChange(actor.manager, row.status, input.action))
     throw new PilotError('This action is unavailable in the current state.', 403);
   switch (input.action) {
+    case 'estimate': return recordEstimate(db, actor, row, input.value, quoteAccess);
     case 'edit': {
-      await checkSetup(db, input, row);
+      const intake = await checkSetup(db, input, row);
       if (row.job_id && input.assignee) throw new PilotError('Reassign this visit using booking or the board.');
       const status = row.status === 'New' || row.status === 'Assigned'
         ? input.assignee ? 'Assigned' : 'New' : row.status;
       await db.query(`UPDATE enquiries.records SET intake=intake || $2::jsonb,required=$3,assignee=$4,status=$5 WHERE id=$1`,
-        [row.id, input.intake, input.required, input.assignee, status]);
+        [row.id, intake, input.required, input.assignee, status]);
       for (const template of input.required) await openSurvey(db, row, template);
       break;
     }
@@ -183,7 +193,7 @@ async function update(db: FinanceDb, actor: Actor, row: RecordRow, input: Change
   }
 }
 
-export async function change(db: FinanceDb, actor: Actor, id: string, token: string, request: string, input: Change, file?: Buffer) {
+export async function change(db: FinanceDb, actor: Actor, id: string, token: string, request: string, input: Change, file?: Buffer, quoteAccess = false) {
   if (['create','edit','book','hold','resume','cancel','link','unlink','review'].includes(input.action)) managerOnly(actor);
   let action: string = input.action;
   const fingerprint = createHash('sha256').update(JSON.stringify([actor.id, id, token, input])).update(file ?? '').digest('hex');
@@ -197,7 +207,7 @@ export async function change(db: FinanceDb, actor: Actor, id: string, token: str
   } else if (!previous) {
     const row = await current(db, actor, id, true);
     if (row.token !== token) throw stale();
-    const reference = await update(db, actor, row, input, request, file);
+    const reference = await update(db, actor, row, input, request, file, quoteAccess);
     if (input.action === 'link' || input.action === 'unlink') action = `${input.action}: ${reference}`;
     await db.query('UPDATE enquiries.records SET revision=revision+1 WHERE id=$1', [id]);
   }

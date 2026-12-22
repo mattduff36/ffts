@@ -1,5 +1,8 @@
 'use client';
 
+import { EstimatePanel } from './EstimatePanel';
+import { EnquirySettings } from './EnquirySettings';
+import { siteMapUrl } from '@/lib/enquiries';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
@@ -19,12 +22,12 @@ import type { WorkbookRun } from '@/lib/workbooks/model';
 import { isConflict, read, useEnquiryScope, write, type Save } from './client';
 import { control, IntakeForm } from './IntakeForm';
 import { SurveyReport, SurveySummary } from './SurveySummary';
-import { Handover, QuoteOverviewLink } from './Handover';
+import { Handover, QuoteOverviewLink, SurveyChecks } from './Handover';
 
 const display = (day: string) => day.split('-').reverse().join('/');
 const box = 'min-w-0 space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4';
 type Listing = { manager: boolean; cards: Card[]; more: boolean };
-type View = 'list' | 'detail' | 'new' | 'book' | 'edit';
+type View = 'list' | 'detail' | 'new' | 'book' | 'edit' | 'estimate';
 
 export default function Enquiries({ panel = false }: { panel?: boolean }) {
   const scope = useEnquiryScope();
@@ -110,6 +113,7 @@ function EnquiryWorkspace({ panel, scope }: { panel: boolean; scope: string }) {
         return;
       } else {
         show('detail');
+        if (input.action === 'estimate') setNotice('Internal estimate saved.');
         if (input.action === 'survey') setNotice('Survey submitted. Check all required surveys before choosing Complete enquiry.');
         if (input.action === 'open') {
           const fresh = await detail.refetch({ throwOnError: true });
@@ -142,6 +146,7 @@ function EnquiryWorkspace({ panel, scope }: { panel: boolean; scope: string }) {
     {busy && !run && <p role="status">Saving…</p>}
     {notice && !run && <div role="status" className="rounded-md border border-emerald-600 p-3">{notice}
       <button type="button" className="ml-3 underline" onClick={() => setNotice('')}>Dismiss</button></div>}
+    {view === 'list' && isAdmin && !quote && !panel && <EnquirySettings key={scope} userId={scope} />}
     {view === 'list' && <div className="flex flex-wrap items-center gap-2">
       <Input className="min-w-40 flex-1" type="search" aria-label="Search enquiries" value={q}
         placeholder="Reference, customer, site, contact or status" onChange={e => { setQ(e.target.value); setOffset(0); }} />
@@ -180,7 +185,12 @@ function EnquiryWorkspace({ panel, scope }: { panel: boolean; scope: string }) {
       </article>)}
       {!!offset && <Button className={styles.outline} onClick={() => setOffset(offset - 30)}>Previous</Button>}
       {list.data.more && <Button className={styles.outline} onClick={() => setOffset(offset + 30)}>Next</Button>}
-    </> : view === 'new' || (view !== 'detail' && item) ?
+    </> : view === 'estimate' && item ? <fieldset disabled={busy} className="space-y-4">
+      <h2 className="font-semibold">{item.reference} · {item.customer} · {item.site}</h2>
+      <Button className={styles.outline} onClick={back}>Cancel</Button>
+      {item.estimate !== undefined && active(item.status) ?
+        <EstimatePanel value={item.estimate} save={save} /> : <p role="alert">Estimate unavailable. Return to the enquiry.</p>}
+    </fieldset> : view === 'new' || (view !== 'detail' && item) ?
       <IntakeForm user={scope} item={view === 'new' ? undefined : item} save={save} book={view === 'book'} back={back} busy={busy} />
       : !data || !item ? <PanelLoader message="Opening enquiry…" /> : run ? <>
         <Button className={styles.outline} disabled={busy} onClick={() => requestWorkbookNavigation(back)}>Back to {item.reference}</Button>
@@ -196,9 +206,12 @@ function EnquiryWorkspace({ panel, scope }: { panel: boolean; scope: string }) {
           {data.manager && !closed(item.status) && <Button className={styles.outline} onClick={() => show('edit')}>Edit enquiry</Button>}
         </div>
         <Summary item={item} manager={data.manager} />
+        {item.estimate && <EstimatePanel key={item.token} value={item.estimate} />}
+        {item.estimate !== undefined && active(item.status) && <Button className={styles.outline}
+          onClick={() => show('estimate')}>{item.estimate ? 'Edit internal estimate' : 'Add internal estimate'}</Button>}
         {data.manager && item.review?.checks.length ? <aside className="rounded-lg border border-amber-500 p-3">
           <h3 className="font-semibold">Outstanding survey checks</h3>
-          <ul className="list-disc pl-5">{item.review.checks.map((check, i) => <li key={i}>{check}</li>)}</ul>
+          <SurveyChecks checks={item.review.checks} />
           {item.review.reviewer ? <p>Reviewed for quotation by {item.review.reviewer.name} on {new Date(item.review.reviewer.date).toLocaleDateString('en-GB')}. Site checks remain outstanding.</p>
             : <p>Office review required before sending or marking a linked quote as sent.</p>}
         </aside> : null}
@@ -245,9 +258,18 @@ function AttachmentForm({ save }: { save: Save }) {
 
 function Summary({ item, manager }: { item: Enquiry; manager: boolean }) {
   const i = item.intake;
+  const map = siteMapUrl(item.address, i.mapPin);
   return <section className={box}>
     <h2 className="text-lg font-semibold">{item.reference} · {item.status}</h2>
     <p>{item.customer} · {item.site}<br />{item.address}</p>
+    {i.typeName && <p>Enquiry type · {i.typeName}</p>}
+    {map && <details>
+      <summary className="cursor-pointer underline">Site map</summary>
+      <p className="text-sm">Opening OpenStreetMap shares the {i.mapPin ? 'pin coordinates' : 'site address'} with it.</p>
+      <a href={map} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline">
+        {i.mapPin ? 'Open site pin in OpenStreetMap' : 'Find address on OpenStreetMap'}
+      </a>
+    </details>}
     <p>{i.contact} · {display(i.received)}<br />{manager && <>{i.channel} · Referral: {i.referral} · </>}Expected: {i.expected ? display(i.expected) : 'Not set'}</p>
     <p className="whitespace-pre-wrap">{i.request}</p>
     {i.additionalInformation && <p className="whitespace-pre-wrap">Additional information: {i.additionalInformation}</p>}

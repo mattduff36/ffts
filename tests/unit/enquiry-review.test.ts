@@ -15,6 +15,11 @@ describe('Approved quote text', () => {
     return { template, answers: { 'work-items': rows, 'site-assessment': [{ method: 'Private assessment' }] } } as WorkbookRun;
   };
   const first = { 'item-description': 'T1', 'item-details': 'Reduce crown', 'enquiry-hours': 1.5, 'enquiry-crew': 3 };
+  it('uses the explicit job estimate without leaking private plant or cost into the draft', () => {
+    const draft = draftDefaults('', [run([first, first])], { amount: 789123, crew: 4, site: 135, travel: 60, plant: 'INTERNAL' });
+    expect(draft).toMatchObject({ staff: 4, duration: 2.25 });
+    expect(JSON.stringify(draft)).not.toMatch(/789123|INTERNAL/);
+  });
   it('keeps multiple trees together with their own work, not internal resources, photos, raw answers or assessments', () => {
     const { estimates, ...copy } = draftDefaults('Do not use request', [run([
       { ...first, 'item-resource': 'Private equipment', 'item-cost': 'Private price', 'item-photos': ['Private photo'] },

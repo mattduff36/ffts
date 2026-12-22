@@ -241,6 +241,7 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
   const index = Math.min(sectionIndex, Math.max(0, sections.length - 1));
   const section = sections[index];
   sectionId.current = section?.id ?? '';
+  useEffect(() => { setAdded(''); }, [section?.id]);
   const rows = section ? (draft.answers[section.id] ?? []) : [];
   function changeRows(sectionKey: string, next: AnswerRow[]) {
     edit({ ...draft, answers: { ...draft.answers, [sectionKey]: next } });

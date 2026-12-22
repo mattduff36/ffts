@@ -1,5 +1,6 @@
 'use client';
 
+import { validPin } from '@/lib/enquiries';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
@@ -79,6 +80,9 @@ export function IntakeForm({ item, user, book, save, back, busy }: {
     setCustomer(id);
     setSite(next?.sites.length === 1 ? next.sites[0].id : '');
   }
+  const typeName = watch('typeName');
+  const fixed = item ? item.intake.typeRequired ?? [] :
+    data.types?.find(type => type.name === typeName)?.required ?? [];
   const templates = [...data.templates];
   for (const survey of item?.surveys ?? []) if (!templates.some(t => t.id === survey.template))
     templates.push({ id: survey.template, name: `${survey.name} (existing survey)` });
@@ -141,10 +145,28 @@ export function IntakeForm({ item, user, book, save, back, busy }: {
         <p className="text-sm text-amber-200">Assigned staff cannot see existing gate codes in Notes. Move only approved access instructions to Additional information. Neither field is copied to quotes.</p>
         <label className="block">Additional information (visible to assigned staff)
           <Textarea maxLength={8000} {...register('additionalInformation')} /></label>
+        <label className="block">Site pin (optional latitude, longitude)
+          <Input {...register('mapPin')} maxLength={48} placeholder="52.9501, -1.1500" onInput={e => {
+            const pin = e.currentTarget.value.trim();
+            e.currentTarget.setCustomValidity(!pin || validPin(pin) ? '' : 'Use latitude, longitude in decimal degrees.');
+          }} />
+        </label>
+        {!item && !!data.types?.length && <label className="block">Enquiry type
+          <select required className={control} value={typeName ?? ''} onChange={e => {
+            const next = data.types?.find(t => t.name === e.target.value);
+            setValue('typeName', e.target.value, { shouldDirty: true });
+            setRequired([...new Set([...required.filter(id => !fixed.includes(id)), ...(next?.required ?? [])])]);
+          }}>
+            <option value="">Select enquiry type</option>
+            {data.types.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
+          </select>
+        </label>}
+        {item?.intake.typeName && <p>Enquiry type · {item.intake.typeName}</p>}
         <fieldset><legend className="font-medium">Required surveys</legend>
+          <p className="text-sm">Tick any additional requirements. Unticked surveys are optional.</p>
           {templates.map(t => <label key={t.id} className="flex min-h-11 items-center gap-2">
-            <input type="checkbox" checked={required.includes(t.id)} onChange={e =>
-              setRequired(e.target.checked ? [...required, t.id] : required.filter(id => id !== t.id))} />{t.name}
+            <input type="checkbox" disabled={fixed.includes(t.id)} checked={required.includes(t.id)} onChange={e =>
+              setRequired(e.target.checked ? [...required, t.id] : required.filter(id => id !== t.id))} />{t.name}{fixed.includes(t.id) && " · Required by type"}
           </label>)}
         </fieldset>
         {!item && <p className="text-sm">Private files can be attached after saving.</p>}

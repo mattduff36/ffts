@@ -913,6 +913,13 @@ export function QuoteFormDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         ref={contentRef}
+        onOpenAutoFocus={event => {
+          if (enquiryContext && contentRef.current) {
+            event.preventDefault();
+            contentRef.current.focus({ preventScroll: true });
+            contentRef.current.scrollTop = 0;
+          }
+        }}
         className="max-w-4xl max-h-[90vh] overflow-y-auto bg-slate-900 border-slate-700 text-white"
         onInteractOutside={(event) => {
           if (siteDialogOpen) {
@@ -1596,7 +1603,7 @@ export function QuoteFormDialog({
               onChange={e => setReviewedSnapshot(e.target.checked ? currentDirtySnapshot : null)} />
             I have checked the recipient, customer wording and pricing for this draft.
           </label>}
-          <DialogFooter className={cn('gap-2', enquiryDefaults && 'sticky bottom-0 z-10 bg-slate-900 py-3')}>
+          <DialogFooter className={cn('gap-2', enquiryDefaults && 'sticky bottom-0 z-10 bg-slate-900 py-3 sm:pr-10')}>
             <Button type="button" variant="outline" onClick={discard} disabled={saving} className="border-slate-600 text-muted-foreground">
               {isFormDirty ? 'Discard Changes' : 'Cancel'}
             </Button>

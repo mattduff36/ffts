@@ -51,7 +51,7 @@ describe('Workbook validation and recovery', () => {
   it('renders an editable blank non-repeatable row and links empty repeatable sections to Add entry', async () => {
     fieldwork();
     await settle();
-    expect(screen.getByLabelText('Site name (required)')).toBeEnabled();
+    expect(screen.getByLabelText('Site name (required) *')).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Submit survey' }));
     const summary = screen.getByRole('alert');
     expect(within(summary).getByRole('button', { name: 'Complete Items.' })).toBeVisible();
@@ -62,7 +62,7 @@ describe('Workbook validation and recovery', () => {
     expect(screen.getByRole('button', { name: 'Add entry' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
     await settle();
-    expect(screen.getByLabelText('Task (required)')).toBeVisible();
+    expect(screen.getByLabelText('Task (required) *')).toBeVisible();
   });
   it('opens the correct worksheet and repeatable row with an associated field error', async () => {
     fieldwork({ run: { ...run, answers: { site: [{ name: 'Location' }], items: [{ _rowId: 'row-one', task: '' }, { _rowId: 'row-two', task: '' }] } } });
@@ -70,7 +70,7 @@ describe('Workbook validation and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit survey' }));
     fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Items 2 · Task is required.' }));
     await frames();
-    const controls = screen.getAllByLabelText('Task (required)');
+    const controls = screen.getAllByLabelText('Task (required) *');
     expect(controls[1]).toHaveFocus();
     expect(controls[1]).toHaveAttribute('aria-invalid', 'true');
     expect(controls[1].getAttribute('aria-describedby')).toContain('row-two');
@@ -79,11 +79,11 @@ describe('Workbook validation and recovery', () => {
     const save = vi.fn().mockRejectedValue(new Error('Workbook changed; review the latest revision.'));
     fieldwork({ onSave: save });
     await settle();
-    fireEvent.change(screen.getByLabelText('Site name (required)'), { target: { value: 'Retain this input' } });
+    fireEvent.change(screen.getByLabelText('Site name (required) *'), { target: { value: 'Retain this input' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save to workbook' }));
     await settle();
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ answers: expect.objectContaining({ site: [expect.objectContaining({ name: 'Retain this input' })] }) }), 0);
-    expect(screen.getByLabelText('Site name (required)')).toHaveValue('Retain this input');
+    expect(screen.getByLabelText('Site name (required) *')).toHaveValue('Retain this input');
     expect(screen.getByRole('alert')).toHaveTextContent('Workbook changed; review the latest revision.');
   });
   it('restores the server worksheet and scroll without submitting or reusing a stale revision', async () => {
@@ -94,10 +94,10 @@ describe('Workbook validation and recovery', () => {
     const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     fieldwork({ onAdvance: advance });
     await settle();
-    expect(screen.getByLabelText('Site name (required)')).toBeDisabled();
+    expect(screen.getByLabelText('Site name (required) *')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Restore private draft' }));
     await frames();
-    expect(screen.getByLabelText('Task (required)')).toHaveValue('Recovered task');
+    expect(screen.getByLabelText('Task (required) *')).toHaveValue('Recovered task');
     expect(scroll).toHaveBeenCalledWith({ top: 420, behavior: 'instant' });
     expect(advance).not.toHaveBeenCalled();
   });
@@ -117,12 +117,12 @@ describe('Workbook validation and recovery', () => {
     } });
     fieldwork();
     await settle();
-    expect(screen.getByLabelText('Site name (required)')).toBeDisabled();
+    expect(screen.getByLabelText('Site name (required) *')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Submit survey' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
     await settle();
-    expect(screen.getByLabelText('Site name (required)')).toBeEnabled();
-    expect(screen.getByLabelText('Site name (required)')).toHaveValue('Device copy');
+    expect(screen.getByLabelText('Site name (required) *')).toBeEnabled();
+    expect(screen.getByLabelText('Site name (required) *')).toHaveValue('Device copy');
   });
   it('opens hidden assessment entries when a stopped-work validation link needs correction', async () => {
     const stop = vi.fn();
@@ -134,8 +134,8 @@ describe('Workbook validation and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Record unable to proceed' }));
     fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Enter a whole number of operators from 0 to 50.' }));
     await frames();
-    expect(screen.getByLabelText('Number of operators besides the visit lead (required)')).toHaveFocus();
-    expect(screen.getByLabelText('Number of operators besides the visit lead (required)').closest('details')?.open).toBe(true);
+    expect(screen.getByLabelText('Number of operators besides the visit lead (required) *')).toHaveFocus();
+    expect(screen.getByLabelText('Number of operators besides the visit lead (required) *').closest('details')?.open).toBe(true);
     expect(stop).not.toHaveBeenCalled();
   });
   it('focuses the rendered worksheet top on Next and Previous', async () => {

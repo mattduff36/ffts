@@ -22,7 +22,7 @@ export function EnquiryLink({ quote }: { quote: string }) {
     },
   });
   if (!enabled || !result.data || result.isError) return null;
-  return <a href={`/enquiries?id=${result.data.id}`} className="underline" target="_blank" rel="noopener noreferrer">
+  return <a href={`/enquiries?id=${result.data.id}`} className="underline">
     Enquiry {result.data.reference}
   </a>;
 }

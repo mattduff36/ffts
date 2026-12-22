@@ -79,9 +79,11 @@ export async function GET(req: Request) {
     const offset = Math.max(0, Math.min(1000000, parseInt(params.get('offset') ?? '', 10) || 0));
     const filter = queueFilterSchema.safeParse(params.get('filter') ?? 'All');
     if (!filter.success) throw new PilotError('Choose a valid enquiry filter.');
+    const quoteAccess = !!id && actor.manager && !params.has('run') && !params.has('directory')
+      && !(await requireSensitiveModuleAccess('quotes'));
     const data = await withFinanceDb(async db => {
       if (params.has('directory')) return directory(db, actor);
-      if (id) return details(db, actor, id, params.has('run') ? uuid(params.get('run')) : null);
+      if (id) return details(db, actor, id, params.has('run') ? uuid(params.get('run')) : null, quoteAccess);
       return search(db, actor, (params.get('q') ?? '').trim().slice(0, 200), offset, quote, filter.data, cardQuotes);
     }, true);
     return NextResponse.json(data, { headers });
@@ -116,7 +118,14 @@ export async function POST(req: Request) {
       if (error) throw new PilotError('Unable to verify this quote.', 500);
       if (!data) throw new PilotError('Quote unavailable. Choose another matching quote.', 409);
     }
-    const result = await withFinanceDb(db => change(db, actor, id, token, request, input, file));
+    const estimate = input.action === 'estimate' && actor.manager;
+    if (estimate) {
+      const denied = await requireSensitiveModuleAccess('quotes');
+      if (denied) return denied;
+    }
+    const result = await withFinanceDb(db => estimate
+      ? change(db, actor, id, token, request, input, file, true)
+      : change(db, actor, id, token, request, input, file));
     return NextResponse.json(result, { headers });
   } catch (e) {
     if (e instanceof z.ZodError || e instanceof SyntaxError)

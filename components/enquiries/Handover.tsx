@@ -20,18 +20,34 @@ function candidateLabel(q: QuoteCandidate) {
     q.quote_date.split('-').reverse().join('/'), quoteStatus(q), `Commercial: ${q.commercial_status}`].join(' · ');
 }
 export function QuoteOverviewLink({ quote }: { quote: QuoteLink }) {
-  return <a className="break-words text-emerald-200 underline focus-visible:ring-2" target="_blank" rel="noopener noreferrer"
+  return <a className="break-words text-emerald-200 underline focus-visible:ring-2"
     href={`/quotes/overview/${encodeURIComponent(quote.base_quote_reference || quote.quote_reference)}`}>
     {quote.quote_reference} · {quoteStatus(quote)}
   </a>;
 }
 
+export function SurveyChecks({ checks }: { checks: string[] }) {
+  const groups = new Map<string, string[]>();
+  for (const check of checks) {
+    const index = check.lastIndexOf(' · ');
+    const heading = index < 0 ? '' : check.slice(0, index);
+    const questions = groups.get(heading) ?? [];
+    questions.push(index < 0 ? check : check.slice(index + 3));
+    groups.set(heading, questions);
+  }
+  return <>{Array.from(groups, ([heading, questions]) => <div key={heading}>
+    {heading && <p className="text-sm font-medium">{heading}</p>}
+    <ul className="list-disc pl-5">{questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
+  </div>)}</>;
+}
+
 export function Handover({ item, save, refresh }: { item: Enquiry; save: Save; refresh: () => void }) {
+  const [existing, setExisting] = useState(false);
   const [create, setCreate] = useState(false);
   const [selected, setSelected] = useState('');
   const [confirm, setConfirm] = useState<QuoteCandidate | null>(null);
   const scope = useEnquiryScope();
-  const matches = useQuery({ queryKey: ['enquiry-quotes', scope, item.id, item.token], retry: false, gcTime: 0,
+  const matches = useQuery({ enabled: item.linked || existing, queryKey: ['enquiry-quotes', scope, item.id, item.token], retry: false, gcTime: 0,
     queryFn: () => read<QuoteCandidate[]>(`id=${item.id}&matches&token=${item.token}`) });
   const match = item.linked ? matches.data?.[0] : matches.data?.find(q => q.id === selected);
   const defaults = useQuery({ queryKey: ['enquiry-defaults', scope, item.id, item.token], retry: false, gcTime: 0,
@@ -44,10 +60,10 @@ export function Handover({ item, save, refresh }: { item: Enquiry; save: Save; r
       <p>Review the checks above for pricing. This does not clear the site for work.</p>
       <Button className={styles.outline} onClick={() => save({ action: 'review' })}>I have reviewed these checks for quotation</Button>
     </div>}
-    {matches.isError ? <p role="alert">{matches.error.message} {isConflict(matches.error)
+    {(item.linked || existing) && matches.isError ? <p role="alert">{matches.error.message} {isConflict(matches.error)
       ? <Button className={styles.outline} onClick={refresh}>Refresh enquiry</Button>
       : <Button className={styles.outline} onClick={() => matches.refetch()}>Retry</Button>}</p>
-      : !matches.data ? <p>Loading quotes…</p>
+      : (item.linked || existing) && !matches.data ? <p>Loading quotes…</p>
       : item.linked ? match ? <>
         <p>Open quote: <QuoteOverviewLink quote={match} /></p>
         <Button className={styles.outline} disabled={!!confirm || matches.isFetching} onClick={() => setConfirm(match)}>Unlink</Button>
@@ -59,6 +75,11 @@ export function Handover({ item, save, refresh }: { item: Enquiry; save: Save; r
           <Button className={styles.outline} onClick={() => isConflict(defaults.error) ? refresh() : defaults.refetch()}>
             {isConflict(defaults.error) ? 'Refresh enquiry' : 'Retry'}</Button>
           <Button className={styles.ghost} onClick={() => setCreate(false)}>Cancel</Button></p>}
+        <Button className={styles.ghost} aria-expanded={existing} disabled={create}
+          onClick={() => { setSelected(''); setConfirm(null); setExisting(!existing); }}>
+          {existing ? 'Hide existing quotes' : 'Choose an existing quote'}
+        </Button>
+        {existing && matches.data && <>
         {matches.data.length ? <label className="block">Matching quotes
           <select value={match?.id ?? ''} className={control} onChange={e => { setConfirm(null); setSelected(e.target.value); }}>
             <option value="">Select quote</option>
@@ -67,15 +88,21 @@ export function Handover({ item, save, refresh }: { item: Enquiry; save: Save; r
         <div className="flex flex-wrap gap-2">
           <Button className={styles.outline} disabled={!match || create || !!confirm || matches.isFetching} onClick={() => match && setConfirm(match)}>Link existing quote</Button>
           <Button className={styles.ghost} disabled={matches.isFetching} onClick={() => { setConfirm(null); setSelected(''); void matches.refetch(); }}>{matches.isFetching ? 'Refreshing…' : 'Refresh quotes'}</Button>
-        </div>
+        </div></>}
         {create && defaults.data && <QuoteCreationHost open initialCustomerId={item.customer_id} initialSiteId={item.site_id}
           handover={{ source: { id: item.id, token: item.token }, defaults: defaults.data }}
           enquiryContext={<div className="space-y-2 text-sm"><p>{item.reference} · {item.customer} · {item.site}</p>
             <p>Contact on enquiry · {item.contact}</p><p className="whitespace-pre-wrap">{item.request}</p>
+            {item.estimate && <p className="whitespace-pre-wrap">Internal job estimate · {item.estimate.amount === null ? 'Cost not entered' :
+              currency.format(item.estimate.amount / 100)} · Travel: {item.estimate.travel ?? '—'} min · Extra plant: {item.estimate.plant || '—'}.
+              Check the selling price separately.</p>}
             {defaults.data.estimates.map((e, i) => <p key={i}>Internal estimate · {e.tree || `Item ${i + 1}`} ·
               Crew: {e.crew ?? 'Not recorded'} · Hours: {e.hours ?? 'Not recorded'} {e.resources}</p>)}
             {defaults.data.warnings.map(w => <p key={w} className="text-amber-200">{w}</p>)}
-            {!!item.review?.checks.length && <p className="text-amber-200">Outstanding site checks · {item.review.checks.join(' · ')}</p>}
+            {!!item.review?.checks.length && <div className="text-amber-200">
+              <p className="font-semibold">Outstanding site checks</p>
+              <SurveyChecks checks={item.review.checks} />
+            </div>}
             <SurveySummary item={item} /></div>} onClose={() => setCreate(false)}
           onCreated={refresh} />}
       </>}

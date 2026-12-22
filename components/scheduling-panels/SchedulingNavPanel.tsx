@@ -34,20 +34,22 @@ import { ExternalLink, X } from 'lucide-react';
 import type { SchedulingPanelModule } from '@/lib/client/scheduling-panel-events';
 import { PanelAccess } from './PanelAccess';
 
+const Enquiries = dynamic(() => import('@/components/enquiries/Enquiries'), { loading: () => <PanelLoader message="Loading enquiries…" /> });
 const QuotesPanel = dynamic(() => import('./QuotesPanel').then(module => module.QuotesPanel), { loading: () => <PanelLoader message="Loading quotes…" /> });
 const CustomersPanel = dynamic(() => import('./CustomersPanel').then(module => module.CustomersPanel), { loading: () => <PanelLoader message="Loading customers…" /> });
 
 export function SchedulingNavPanel({ module, onClose, returnFocus, title: heading, children }: {
-  module?: SchedulingPanelModule | 'workbooks';
+  module?: SchedulingPanelModule | 'workbooks' | 'enquiries';
   title?: string;
   children?: React.ReactNode;
   onClose: () => void;
   returnFocus: () => void;
 }) {
   const queryClient=useQueryClient();
-  const title = heading ?? (module === 'workbooks' ? 'Workbooks' : module === 'quotes' ? 'Quotes' : 'Customers');
+  const title = heading ?? (module === 'enquiries' ? 'Enquiries' : module === 'workbooks' ? 'Workbooks' : module === 'quotes' ? 'Quotes' : 'Customers');
   return <Dialog.Root open onOpenChange={open => { if (!open) {
     if (module==='workbooks') requestWorkbookNavigation(()=>{onClose();void queryClient.invalidateQueries({queryKey:['scheduling-workbook-status']})});
+    else if (module==='enquiries') requestWorkbookNavigation(onClose);
     else onClose();
   } }}>
     <Dialog.Portal>
@@ -68,7 +70,7 @@ export function SchedulingNavPanel({ module, onClose, returnFocus, title: headin
           <Dialog.Close className="rounded p-2 hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-brand-yellow" aria-label={`Close ${title} panel`}><X className="h-5 w-5" /></Dialog.Close>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
-          {module === 'workbooks' ? <WorkbooksPanel/> : module ? <PanelAccess module={module}>
+          {module === 'enquiries' ? <Enquiries panel /> : module === 'workbooks' ? <WorkbooksPanel/> : module ? <PanelAccess module={module}>
             {module === 'quotes' ? <QuotesPanel /> : <CustomersPanel />}
           </PanelAccess> : children}
         </div>

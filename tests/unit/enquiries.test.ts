@@ -1,0 +1,171 @@
+import { describe, expect, it, vi } from 'vitest';
+import { allowedChange, canRead, changeSchema, intakeSchema, type Change } from '@/lib/enquiries';
+import { change, directory, download, search } from '@/lib/server/enquiries';
+import { digest, surveyAccess, type RecordRow } from '@/lib/server/enquiries-access';
+import { published, saveSurvey } from '@/lib/server/enquiries-surveys';
+import { book } from '@/lib/server/enquiries-booking';
+import type { FinanceDb } from '@/lib/server/job-finance-db';
+import { getFilteredEmployeeNav, getFilteredNavByPermissions, managerNavItems } from '@/lib/config/navigation';
+import { getEnabledFormsForNavigation } from '@/lib/config/forms';
+import { schedulingPanelForLink } from '@/lib/client/scheduling-panel-events';
+
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({}) }));
+vi.mock('@/lib/server/scheduling-auth', () => ({
+  requireSchedulingSelfAccess: async () => ({ allowed: true, userId: 'field' }),
+}));
+const conflicts = vi.hoisted(() => vi.fn(async () => [] as { message: string }[]));
+vi.mock('@/lib/server/scheduling-conflicts', () => ({ detectEmployeeConflicts: conflicts }));
+
+const office = { id: 'office', manager: true, admin: false };
+const field = { id: 'field', manager: false, admin: false };
+const intake = { channel: 'Event', received: '2026-12-22', contact: 'Example contact', expected: '',
+  request: 'Inspect tree', notes: '', referral: 'Noticeboard' };
+const row: RecordRow = {
+  id: 'enquiry', reference: 'ENQ-1', status: 'Assigned', people: [field.id], owners: ['Field'],
+  customer_id: 'customer', site_id: 'site', customer: 'Test', site: 'Site', address: 'Test address',
+  intake, required: [], token: 'revision', job_id: null, visit_id: null, quote_id: null,
+  completed_at: null, starts_at: null, ends_at: null,
+};
+const token = digest(row.token);
+const database = (record = row, result: (sql: string) => object[] = () => []) => {
+  const query = vi.fn(async (sql: string, _args?: unknown[]) => {
+    const rows = sql.includes('FROM enquiries.current_records r WHERE r.id') ? [{ ...record }] : result(sql);
+    return { rows, rowCount: rows.length };
+  });
+  return { query, db: { query } as FinanceDb, statements: () => query.mock.calls.map(([sql]) => sql).join('\n') };
+};
+const survey = {
+  id: 'survey', revision: 1, stage: 'survey', template: { id: 'tree', version: 1, name: 'Tree',
+    sections: [{ id: 'tree', title: 'Tree', fields: [
+      { id: 'species', label: 'Species', audience: 'crew', type: 'text', required: true },
+      { id: 'price', label: 'Estimate', audience: 'internal', type: 'text' },
+    ] }] }, answers: { tree: [{ price: 'office only' }] },
+};
+
+describe('Enquiries permissions and intake', () => {
+  it('uses the Scheduling dashboard entry and intercepts only ordinary board clicks', () => {
+    const employee = getFilteredEmployeeNav(new Set(['scheduling']), false, false, false, true);
+    expect(getEnabledFormsForNavigation(employee).some(f => f.href === '/enquiries')).toBe(true);
+    expect(getFilteredNavByPermissions(managerNavItems, new Set(['scheduling']), false, true)
+      .some(f => f.href === '/enquiries')).toBe(true);
+    expect(getFilteredEmployeeNav(new Set(), false, false, false, true).some(f => f.href === '/enquiries')).toBe(false);
+    const click = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false };
+    expect(schedulingPanelForLink('/scheduling', '/enquiries', click)).toBe('enquiries');
+    expect(schedulingPanelForLink('/scheduling', '/enquiries', { ...click, ctrlKey: true })).toBeNull();
+  });
+  it('accepts any channel, but validates referral, dates and distinct survey choices', () => {
+    expect(intakeSchema.parse(intake)).toEqual(intake);
+    expect(intakeSchema.safeParse({ ...intake, referral: ' ' }).success).toBe(false);
+    expect(intakeSchema.safeParse({ ...intake, expected: '2026-02-31' }).success).toBe(false);
+    expect(changeSchema.safeParse({ action: 'edit', assignee: null, intake, required: ['a', 'a'] }).success).toBe(false);
+  });
+  it('does not disclose the directory or linked-quote search to employees', async () => {
+    const { db, query } = database();
+    await expect(directory(db, field)).rejects.toMatchObject({ status: 403 });
+    await expect(search(db, field, '', 0, 'quote')).rejects.toMatchObject({ status: 403 });
+    expect(query).not.toHaveBeenCalled();
+  });
+  it('uses live staffing for enquiry, file, photo and write access after rebooking', async () => {
+    expect(canRead(field, row)).toBe(true);
+    const { db, statements } = database({ ...row, people: ['replacement'], status: 'Scheduled' },
+      sql => sql.startsWith('SELECT enquiry_id') ? [{ enquiry_id: row.id }] : []);
+    await expect(download(db, field, row.id, 'file')).rejects.toMatchObject({ status: 404 });
+    await expect(surveyAccess(db, field, 'survey', true)).rejects.toMatchObject({ status: 404 });
+    await expect(change(db, field, row.id, token, 'req', { action: 'complete' })).rejects.toMatchObject({ status: 404 });
+    expect(statements()).toContain('FOR UPDATE OF v');
+    expect(statements()).not.toMatch(/SELECT name,bytes|SELECT body,submitted_at|UPDATE enquiries/);
+  });
+  it.each(['On hold', 'Complete', 'Cancelled'] as const)('blocks field work when %s', status => {
+    expect(canRead(field, { ...row, status })).toBe(false);
+    expect(canRead(office, { ...row, status })).toBe(true);
+    for (const action of ['book', 'survey', 'file', 'complete'] as const)
+      expect(allowedChange(true, status, action)).toBe(false);
+  });
+  it('rejects office-only commands and stale tokens even when the actor still has read access', async () => {
+    const { db, statements } = database();
+    await expect(change(db, field, row.id, token, 'req', { action: 'cancel' })).rejects.toMatchObject({ status: 403 });
+    await expect(change(db, field, row.id, 'old', 'req', { action: 'start' })).rejects.toMatchObject({ status: 409 });
+    expect(statements()).not.toContain('UPDATE enquiries.records');
+  });
+});
+
+describe('Enquiries surveys, completion and handover', () => {
+  it('excludes retired publications and rejects empty submissions using real Workbook validation', async () => {
+    const { db, statements } = database(row, sql => sql.includes('workbooks_pilot.templates')
+      ? [{ body: survey.template, retired: true }] : [{ body: survey, submitted_at: null }]);
+    expect((await published(db)).some(t => t.id === 'tree')).toBe(false);
+    await expect(saveSurvey(db, field, row, { action: 'survey', run: survey.id, revision: 1, submit: true, answers: {} }))
+      .rejects.toMatchObject({ status: 400 });
+    expect(statements()).not.toContain('UPDATE enquiries.surveys');
+  });
+  it('accepts field answers but never allows overwriting hidden office values or implicit completion', async () => {
+    const { db, query, statements } = database(row, () => [{ body: survey, submitted_at: null }]);
+    await saveSurvey(db, field, row, { action: 'survey', run: survey.id, revision: 1, submit: true,
+      answers: { tree: [{ species: 'Oak', price: 'edited' }] } });
+    expect(query.mock.calls.find(([sql]) => sql.includes('UPDATE enquiries.surveys'))?.[1])
+      .toMatchObject([survey.id, { revision: 2, answers: { tree: [{ species: 'Oak', price: 'office only' }] } }, field.id]);
+    expect(statements()).toContain("status='In progress'");
+    expect(statements()).not.toContain("status='Complete'");
+  });
+  it('rejects edits to submitted answers and photos', async () => {
+    const { db } = database(row, sql => sql.startsWith('SELECT enquiry_id')
+      ? [{ enquiry_id: row.id }] : [{ body: survey, submitted_at: new Date() }]);
+    await expect(surveyAccess(db, field, survey.id, true)).rejects.toMatchObject({ status: 404 });
+    await expect(saveSurvey(db, office, row, { action: 'survey', run: survey.id, revision: 1, submit: false, answers: {} }))
+      .rejects.toMatchObject({ status: 409 });
+  });
+  it.each([office, field])('requires every selected submission, even for $id', async actor => {
+    const { db, statements } = database({ ...row, required: ['tree'] }, sql => sql.includes('FROM enquiries.surveys')
+      ? [{ template: 'tree', submitted: false }, { template: 'other', submitted: true }] : []);
+    await expect(change(db, actor, row.id, token, 'req', { action: 'complete' })).rejects.toMatchObject({ status: 409 });
+    expect(statements()).not.toContain("status='Complete'");
+  });
+  it('allows explicit desktop completion without a visit and replays the same request exactly once', async () => {
+    let fingerprint: unknown;
+    const { db, query, statements } = database({ ...row, status: 'New', people: [] }, sql =>
+      sql.includes('SELECT fingerprint') && fingerprint ? [{ fingerprint }] : []);
+    const submit = () => change(db, office, row.id, token, 'req', { action: 'complete' });
+    await submit();
+    fingerprint = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO enquiries.changes'))?.[1]?.[4];
+    await submit();
+    await expect(change(db, office, row.id, token, 'req', { action: 'cancel' })).rejects.toMatchObject({ status: 409 });
+    expect(statements().match(/SET status='Complete'/g)).toHaveLength(1);
+    expect(statements()).not.toMatch(/INSERT INTO public\.(schedule_jobs|quotes)/);
+  });
+  it('links only a matching latest quote after completion and never creates one', async () => {
+    expect(allowedChange(true, 'Scheduled', 'link')).toBe(false);
+    expect(allowedChange(false, 'Complete', 'link')).toBe(false);
+    for (const match of [false, true]) {
+      const { db, query, statements } = database({ ...row, status: 'Complete' }, sql =>
+        sql.includes('FROM public.quotes') && match ? [{ id: 'quote' }] : []);
+      const link = change(db, office, row.id, token, 'req', { action: 'link', quote: 'quote' });
+      if (match) await expect(link).resolves.toEqual({ id: row.id });
+      else await expect(link).rejects.toMatchObject({ status: 409 });
+      expect(query.mock.calls.find(([sql]) => sql.includes('is_latest_version FOR UPDATE'))?.[1])
+        .toEqual(['quote', row.customer_id, row.site_id]);
+      expect(statements().includes('SET quote_id=')).toBe(match);
+      expect(statements()).not.toContain('INSERT INTO public.quotes');
+    }
+  });
+});
+
+describe('Enquiries quoting visits', () => {
+  const input: Extract<Change, { action: 'book' }> = { action: 'book', date: '2026-06-08', start: '09:00',
+    end: '10:30', assignee: '33333333-3333-4333-8333-333333333333' };
+  it('rejects a staffing conflict before touching the existing visit', async () => {
+    const { db, statements } = database(row, sql => sql.includes('public.profiles') ? [{ id: input.assignee }] : []);
+    conflicts.mockResolvedValueOnce([{ message: 'Employee is unavailable' }]);
+    await expect(book(db, office, { ...row, job_id: 'job', visit_id: 'visit' }, input)).rejects.toThrow('unavailable');
+    expect(statements()).not.toMatch(/INSERT|DELETE|UPDATE/);
+  });
+  it('books a London-time visit with the real assignment RPC and retires the pre-booking assignee', async () => {
+    const { db, statements, query } = database(row, () => [{ id: input.assignee }]);
+    await book(db, office, row, changeSchema.parse(input) as typeof input);
+    expect(statements()).toContain('INSERT INTO public.schedule_jobs');
+    expect(statements()).toContain('create_schedule_assignment_v1');
+    expect(statements()).toContain("status='Scheduled',assignee=NULL");
+    expect(query.mock.calls.find(([sql]) => sql.includes('INSERT INTO public.schedule_visits'))?.[1])
+      .toEqual(expect.arrayContaining(['2026-06-08T08:00:00.000Z', '2026-06-08T09:30:00.000Z']));
+  });
+});

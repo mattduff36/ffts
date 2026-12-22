@@ -1,0 +1,21 @@
+import { WorkbookRequestError } from '@/components/workbooks/Library';
+import type { Change } from '@/lib/enquiries';
+
+export type Save = (input: Change, file?: File) => Promise<void>;
+
+async function result<T>(response: Response): Promise<T> {
+  const data = await response.json();
+  if (!response.ok) throw new WorkbookRequestError(data.error || 'Unable to load enquiry.', response.status, data.issues);
+  return data;
+}
+export async function read<T>(params: string) {
+  return result<T>(await fetch(`/api/enquiries?${params}`, { cache: 'no-store' }));
+}
+export async function write(data: string, file?: File) {
+  const form = new FormData();
+  form.set('data', data);
+  if (file) form.set('file', file);
+  return result<{ id: string }>(await fetch('/api/enquiries', {
+    method: 'POST', headers: file ? undefined : { 'Content-Type': 'application/json' }, body: file ? form : data,
+  }));
+}

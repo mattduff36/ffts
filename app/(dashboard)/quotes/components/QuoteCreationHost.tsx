@@ -9,6 +9,7 @@ import type { Quote, QuoteFormData, QuoteFormSubmitIntent } from '../types';
 import { createQuoteWithAttachments, markQuoteAsSent } from '../quote-creation-client';
 
 interface QuoteCreationHostProps {
+  initialCustomerId?: string;
   open: boolean;
   onClose: () => void;
   onCreated: (quote: Quote) => void | Promise<void>;
@@ -16,7 +17,7 @@ interface QuoteCreationHostProps {
 
 type QuoteFormProps = ComponentProps<typeof QuoteFormDialog>;
 
-export function QuoteCreationHost({ open, onClose, onCreated }: QuoteCreationHostProps) {
+export function QuoteCreationHost({ open, onClose, onCreated, initialCustomerId }: QuoteCreationHostProps) {
   const [customers, setCustomers] = useState<QuoteFormProps['customers']>([]);
   const [managerOptions, setManagerOptions] = useState<QuoteFormProps['managerOptions']>([]);
   const [approvers, setApprovers] = useState<QuoteFormProps['approvers']>([]);
@@ -71,6 +72,7 @@ export function QuoteCreationHost({ open, onClose, onCreated }: QuoteCreationHos
     {customerOpen && <CustomerFormDialog open onClose={() => setCustomerOpen(false)} onSubmit={createCustomer} />}
 
     <QuoteFormDialog
+      initialCustomerId={initialCustomerId}
       open
       onClose={onClose}
       onSubmit={handleSubmit}

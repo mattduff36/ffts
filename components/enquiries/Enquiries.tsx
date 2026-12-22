@@ -1,0 +1,222 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'next/navigation';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { PanelLoader } from '@/components/ui/panel-loader';
+import Fieldwork from '@/components/workbooks/Fieldwork';
+import { requestWorkbookNavigation } from '@/components/workbooks/useWorkbookLeaveGuard';
+import { PanelAccess } from '@/components/scheduling-panels/PanelAccess';
+import { schedulingControlStyles as styles } from '@/app/(dashboard)/scheduling/components/scheduling-control-styles';
+import { useAuth } from '@/lib/hooks/useAuth';
+import { notifySchedulingPanelSaved } from '@/lib/client/scheduling-panel-events';
+import { formatScheduleVisitTime, getScheduleVisitDate, getSchedulingWeek } from '@/lib/utils/scheduling';
+import { active, closed, missingSurveys, type Card, type Details, type Enquiry } from '@/lib/enquiries';
+import type { WorkbookRun } from '@/lib/workbooks/model';
+import { read, write, type Save } from './client';
+import { IntakeForm } from './IntakeForm';
+import { Handover } from './Handover';
+
+const display = (day: string) => day.split('-').reverse().join('/');
+const box = 'min-w-0 space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4';
+type Listing = { manager: boolean; cards: Card[]; more: boolean };
+type View = 'list' | 'detail' | 'new' | 'book' | 'edit';
+
+export default function Enquiries({ panel = false }: { panel?: boolean }) {
+  const { user } = useAuth();
+  const params = useSearchParams();
+  const initial = panel ? '' : params.get('id') || '';
+  const quote = panel ? '' : params.get('quote') || '';
+  const [id, setId] = useState(initial);
+  const [view, setView] = useState<View>(initial ? 'detail' : 'list');
+  const [runId, setRunId] = useState('');
+  const [q, setQ] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [generation, setGeneration] = useState(0);
+  const heading = useRef<HTMLDivElement>(null);
+  const retry = useRef<{ key: string; request: string; file?: File } | null>(null);
+  const pending = useRef(false);
+  const client = useQueryClient();
+  const userId = user?.id ?? '';
+  const list = useQuery({
+    queryKey: ['enquiries', userId, q, offset, quote, generation],
+    queryFn: () => read<Listing>(new URLSearchParams({ q, offset: String(offset), ...(quote ? { quote } : {}) }).toString()),
+    enabled: !!userId && view === 'list', gcTime: 0, retry: false,
+  });
+  const detail = useQuery({
+    queryKey: ['enquiry', userId, id, runId, generation],
+    queryFn: () => read<Details>(new URLSearchParams({ id, ...(runId ? { run: runId } : {}) }).toString()),
+    enabled: !!userId && !!id && view !== 'list' && view !== 'new',
+    gcTime: 0, retry: false, refetchOnWindowFocus: !runId && view === 'detail', refetchOnReconnect: false,
+  });
+  const data = detail.data;
+  const item = data?.item;
+  function show(next: View, target = id, run = '') {
+    setError(''); setView(next); setId(target); setRunId(run);
+    if (!panel) {
+      const url = new URL(window.location.href);
+      if (next === 'list' || next === 'new') url.searchParams.delete('id');
+      else url.searchParams.set('id', target);
+      window.history.replaceState(null, '', url);
+    }
+  }
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: 'nearest' });
+  }, [view, runId]);
+  const save: Save = async (input, file) => {
+    if (pending.current) return;
+    pending.current = true; setBusy(true); setError('');
+    try {
+      const token = view === 'new' ? '' : item?.token ?? '';
+      const key = JSON.stringify({ id, token, input });
+      if (retry.current?.key !== key || file !== retry.current.file)
+        retry.current = { key, file, request: crypto.randomUUID() };
+      await write(JSON.stringify({ id, token, input, request: retry.current.request }), file);
+      retry.current = null;
+      if (['book','complete','cancel'].includes(input.action)) {
+        notifySchedulingPanelSaved();
+        const days = [item?.starts_at && getScheduleVisitDate(item.starts_at), input.action === 'book' && input.date];
+        for (const day of days) if (day) {
+          const week = getSchedulingWeek(day).start;
+          void client.invalidateQueries({ queryKey: ['my-schedule', userId, week] });
+          if (!panel) void client.invalidateQueries({ queryKey: ['scheduling-board', week], exact: true });
+        }
+      }
+      if (input.action === 'complete' && !data?.manager) {
+        toast.success('Enquiry complete.'); show('list', '');
+      } else if (input.action === 'survey' && !input.submit) {
+        await detail.refetch({ throwOnError: true });
+        return;
+      } else {
+        show('detail');
+        if (input.action === 'open') {
+          const fresh = await detail.refetch({ throwOnError: true });
+          setRunId(fresh.data?.item.surveys.find(s => s.template === input.template)?.id ?? '');
+          return;
+        }
+      }
+      setGeneration(v => v + 1);
+    } catch (e) {
+      if (input.action === 'survey') throw e;
+      const message = e instanceof Error ? e.message : 'Could not save. Please retry.';
+      setError(message);
+      toast.error(message);
+    } finally { pending.current = false; setBusy(false); }
+  };
+  const back = () => show(view === 'new' ? 'list' : 'detail', view === 'new' ? '' : id);
+  const current = view === 'list' ? list : detail;
+  const run = data?.run;
+  const surveySave = (submit: boolean) => async (patch: Partial<WorkbookRun>) => {
+    if (!run) throw new Error('Reopen this survey.');
+    await save({ action: 'survey', run: run.id, revision: run.revision, submit, answers: patch.answers ?? {} });
+  };
+  return <div className="space-y-4 break-words text-slate-100" ref={heading} tabIndex={-1}>
+    {error && <p role="alert" className="text-red-300">{error}</p>}
+    {busy && <p role="status">Saving…</p>}
+    {view === 'list' && <div className="flex flex-wrap items-center gap-2">
+      <Input className="min-w-40 flex-1" type="search" aria-label="Search enquiries" value={q}
+        placeholder="Reference, customer, site, contact or status" onChange={e => { setQ(e.target.value); setOffset(0); }} />
+      {q && <Button className={styles.ghost} onClick={() => { setQ(''); setOffset(0); }}>Clear</Button>}
+      {list.data?.manager && !quote && <Button className={styles.primary} onClick={() => show('new', crypto.randomUUID())}>New enquiry</Button>}
+      {quote && <a className="underline" href="/enquiries">All enquiries</a>}
+    </div>}
+    {view !== 'new' && current.error ? <div role="alert">{current.error.message}
+      <Button className={styles.outline} onClick={() => current.refetch()}>Retry</Button>
+      {view !== 'list' && <Button className={styles.ghost} onClick={() => show('list', '')}>All enquiries</Button>}
+    </div> : view === 'list' ? !list.data ? <PanelLoader message="Loading enquiries…" /> : <>
+      {!list.data.cards.length && <p>No matching enquiries.</p>}
+      {list.data.cards.map(card => <button key={card.id} className={`${box} block w-full text-left hover:border-emerald-300 focus-visible:ring-2`}
+        onClick={() => show('detail', card.id)}>
+        <span className="flex flex-wrap items-center gap-2"><strong>{card.reference}</strong>
+          <span className="rounded border border-slate-500 px-2 text-sm">{card.status}</span>{display(card.received)}</span>
+        <span className="block">{card.customer} · {card.site}</span>
+        <span className="block text-sm text-slate-300">{card.contact} · {card.owners.join(', ') || 'Unassigned'}</span>
+        <span className="line-clamp-2">{card.request}</span>
+      </button>)}
+      {!!offset && <Button className={styles.outline} onClick={() => setOffset(offset - 30)}>Previous</Button>}
+      {list.data.more && <Button className={styles.outline} onClick={() => setOffset(offset + 30)}>Next</Button>}
+    </> : view === 'new' || (view !== 'detail' && item) ?
+      <IntakeForm user={userId} item={view === 'new' ? undefined : item} save={save} book={view === 'book'} back={back} busy={busy} />
+      : !data || !item ? <PanelLoader message="Opening enquiry…" /> : run ? <>
+        <Button className={styles.outline} disabled={busy} onClick={() => requestWorkbookNavigation(back)}>Back to {item.reference}</Button>
+        <h2 className="text-lg font-semibold">{run.template.name}{data.readOnly && ' · Read only'}</h2>
+        <Fieldwork run={run} readOnly={data.readOnly} canSetJobResult={false}
+          onSave={surveySave(false)} onAdvance={surveySave(true)} onStop={surveySave(false)} />
+      </> : <fieldset disabled={busy} className="min-w-0 space-y-4">
+        <div className="flex flex-wrap gap-2">
+          <Button className={styles.outline} onClick={() => show('list', '')}>Back to enquiries</Button>
+          <Button className={styles.ghost} onClick={() => { setError(''); void detail.refetch(); }}>Refresh</Button>
+          {data.manager && !closed(item.status) && <Button className={styles.outline} onClick={() => show('edit')}>Edit enquiry</Button>}
+        </div>
+        <Summary item={item} />
+        {data.manager && active(item.status) && <Button className={styles.outline} onClick={() => show('book')}>
+          {item.job_id ? 'Rebook' : 'Book'} quoting visit</Button>}
+        <div className={box}>
+          <h3 className="font-semibold">Private attachments</h3>
+          {item.files.map(file => <a key={file.id} download className="block py-2 underline" href={`/api/enquiries?id=${item.id}&file=${file.id}`}>{file.name}</a>)}
+          {active(item.status) && <form className="flex flex-wrap gap-2" onSubmit={e => {
+            e.preventDefault();
+            const file = new FormData(e.currentTarget).get('file');
+            if (file instanceof File) void save({ action: 'file', name: file.name }, file);
+          }}>
+            <Input type="file" name="file" aria-label="Private file up to 4 MB" className="min-w-48 flex-1" required />
+            <Button className={styles.outline}>Attach file (4 MB max)</Button>
+          </form>}
+        </div>
+        <div className={box}>
+          <h3 className="font-semibold">Survey workbooks</h3>
+          {item.surveys.map(s => <button key={s.id} onClick={() => show('detail', id, s.id)}
+            className={`${styles.outline} block min-h-11 w-full rounded-md p-3 text-left`}>
+            {s.name} · v{s.version} {item.required.includes(s.template) && ' · Required'} · {s.submitted ? 'Submitted' : 'Not submitted'}
+          </button>)}
+          {active(item.status) && data.templates.filter(t => !item.surveys.some(s => s.template === t.id)).map(t =>
+            <button key={t.id} className={`${styles.outline} block min-h-11 w-full rounded-md p-3 text-left`}
+              onClick={() => save({ action: 'open', template: t.id })}>Start {t.name}</button>)}
+        </div>
+        {!closed(item.status) && <Actions item={item} manager={data.manager} save={save} />}
+        {data.manager && item.status === 'Complete' && <PanelAccess module="quotes">
+          <Handover item={item} save={save} />
+        </PanelAccess>}
+      </fieldset>}
+  </div>;
+}
+
+function Summary({ item }: { item: Enquiry }) {
+  const i = item.intake;
+  return <section className={box}>
+    <h2 className="text-lg font-semibold">{item.reference} · {item.status}</h2>
+    <p>{item.customer} · {item.site}<br />{item.address}</p>
+    <p>{i.contact} · {i.channel} · {display(i.received)}<br />Referral: {i.referral} · Expected: {i.expected ? display(i.expected) : 'Not set'}</p>
+    <p className="whitespace-pre-wrap">{i.request}</p>
+    {i.notes && <p className="whitespace-pre-wrap text-slate-300">Notes: {i.notes}</p>}
+    <p>Assigned to: {item.owners.join(', ') || 'Unassigned'}</p>
+    {item.starts_at && item.ends_at && <p>Quoting visit · {display(getScheduleVisitDate(item.starts_at))} · {formatScheduleVisitTime(item.starts_at)}–{formatScheduleVisitTime(item.ends_at)}</p>}
+  </section>;
+}
+
+function Actions({ item, manager, save }: { item: Enquiry; manager: boolean; save: Save }) {
+  const [confirm, setConfirm] = useState<'complete' | 'cancel'>();
+  const missing = missingSurveys(item.required, item.surveys);
+  if (confirm) return <div className={box}>
+    <p>{confirm === 'complete' ? 'Complete this enquiry? No further information can be added.' : 'Cancel this enquiry and release its booking?'}</p>
+    <Button className={styles.outline} onClick={() => setConfirm(undefined)}>Go back</Button>
+    <Button className={confirm === 'complete' ? styles.primary : styles.danger} onClick={() => save({ action: confirm })}>Confirm {confirm === 'complete' ? 'completion' : 'cancellation'}</Button>
+  </div>;
+  return <div className="flex flex-wrap items-center gap-2">
+    {active(item.status) && <>
+      {item.status !== 'In progress' && <Button className={styles.outline} onClick={() => save({ action: 'start' })}>Start work</Button>}
+      <Button className={styles.primary} disabled={!!missing.length} onClick={() => setConfirm('complete')}>Complete enquiry</Button>
+      {!!missing.length && <span>Submit {missing.length} required survey(s) first.</span>}
+    </>}
+    {manager && <>
+      <Button className={styles.outline} onClick={() => save({ action: item.status === 'On hold' ? 'resume' : 'hold' })}>{item.status === 'On hold' ? 'Resume' : 'Put on hold'}</Button>
+      <Button className={styles.danger} onClick={() => setConfirm('cancel')}>Cancel enquiry</Button>
+    </>}
+  </div>;
+}

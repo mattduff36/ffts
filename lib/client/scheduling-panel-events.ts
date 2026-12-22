@@ -7,9 +7,10 @@ export function schedulingPanelForLink(
   pathname: string | null,
   href: string,
   event: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; defaultPrevented: boolean },
-): SchedulingPanelModule | 'workbooks' | null {
+): SchedulingPanelModule | 'workbooks' | 'enquiries' | null {
   if (pathname !== '/scheduling' || event.defaultPrevented || event.button !== 0
     || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
+  if (href === '/enquiries') return 'enquiries';
   return href === '/workbooks' ? 'workbooks' : href === '/quotes' ? 'quotes' : href === '/customers' ? 'customers' : null;
 }
 

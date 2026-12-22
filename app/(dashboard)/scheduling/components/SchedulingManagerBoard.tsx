@@ -511,6 +511,7 @@ function DraggableResourceJob({ job, onEdit, children }: {
 }) {
   const { ref, handleRef, isDragging } = useDraggable({
     id: `schedule-resource-job:${job.id}`,
+    disabled: Boolean(job.enquiry_id),
     type: 'schedule-queue-item',
     data: { resourceJob: job },
   });
@@ -519,7 +520,7 @@ function DraggableResourceJob({ job, onEdit, children }: {
     <button ref={handleRef} type="button"
       className={cn('w-full touch-none cursor-grab rounded-lg border border-border px-3 py-2 text-left', schedulingControlStyles.ghost, isDragging && 'cursor-grabbing opacity-40')}
       data-testid={`schedule-resource-job-${job.id}`}
-      aria-label={`${job.job_reference}: edit job or drag to a calendar date`}
+      aria-label={`${job.job_reference}: ${job.enquiry_id ? 'open quoting enquiry' : 'edit job or drag to a calendar date'}`}
       onPointerDown={resetDragState}
       onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') resetDragState(); }}
       onClick={handleClick}>
@@ -669,13 +670,18 @@ function ScheduledJobActions({
               </span>
             ) : null}
             <span className="block text-xs font-normal">
-              {job.source_type === 'manual' && job.quote_project_number_id ? 'Project' : job.source_type === 'manual' ? 'Manual job' : job.source_type === 'quote' ? 'Quote' : 'Sample'}
+              {job.enquiry_id ? 'Quoting visit' : job.source_type === 'manual' && job.quote_project_number_id ? 'Project' : job.source_type === 'manual' ? 'Manual job' : job.source_type === 'quote' ? 'Quote' : 'Sample'}
               {(job.tags || []).map((tag) => ` · ${tag.name}`).join('')}
             </span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           {workbook && <DropdownMenuItem onSelect={workbook.open}>Open workbook · {workbook.stage}</DropdownMenuItem>}
-          <DropdownMenuItem onSelect={onWorkspace}><Search />Job, contacts & workbooks</DropdownMenuItem>
+          {!job.enquiry_id && <DropdownMenuItem onSelect={onWorkspace}><Search />Job, contacts & workbooks</DropdownMenuItem>}
+          {job.enquiry_id ? <DropdownMenuItem asChild>
+            <Link href={`/enquiries?id=${job.enquiry_id}`} target="_blank" rel="noopener noreferrer">
+              <ExternalLink /> Open or rebook quoting visit
+            </Link>
+          </DropdownMenuItem> : <>
           {visit ? (
             <>
               <DropdownMenuItem onSelect={onEditVisit} title="Edit visit times and details">
@@ -720,6 +726,7 @@ function ScheduledJobActions({
               <Trash2 /> Remove from schedule
             </DropdownMenuItem>
           ) : null}
+          </>}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -892,7 +899,7 @@ function VisitCard({
     id: visitDroppableId,
     type: 'schedule-visit',
     accept: ['schedule-resource', 'schedule-assignment', 'schedule-day-team'],
-    disabled: !isDropEnabled || visit.status === 'cancelled',
+    disabled: !isDropEnabled || visit.status === 'cancelled' || (!!job.enquiry_id && visit.status !== 'planned'),
     data: {
       jobId: job.id,
       jobReference: job.job_reference,
@@ -908,7 +915,7 @@ function VisitCard({
   } = useDraggable({
     id: visitDraggableId,
     type: 'schedule-board-visit',
-    disabled: disableDrag || visit.status !== 'planned',
+    disabled: disableDrag || visit.status !== 'planned' || !!job.enquiry_id,
     data: { visit, job },
   });
   const { handleClick, resetDragState } = useDragSafeActivation(
@@ -1007,7 +1014,7 @@ function VisitCard({
           ) : null}
         </button>
         {jobActions || <span className="flex shrink-0 items-center gap-0.5">
-          {visit.status === 'planned' ? (
+          {visit.status === 'planned' && !job.enquiry_id ? (
             <button
               type="button"
               onPointerDown={(event) => event.stopPropagation()}
@@ -4050,6 +4057,7 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   async function prepareVisitReturn(target: ActiveVisitTarget) {
+    if (target.job.enquiry_id) return toast.info('Rebook this quoting visit in Enquiries.');
     trackSiteUsageAction('scheduling_booking_return');
     if (isOptimisticEntityId(target.job.id) || isOptimisticEntityId(target.visit.id)) {
       toast.info('Wait for this new visit to finish saving.');
@@ -4476,6 +4484,10 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
     startsAt: string,
     endsAt: string
   ) {
+    if (resourceJobsById.get(visit.job_id)?.enquiry_id) {
+      toast.info('Rebook this quoting visit in Enquiries.');
+      return;
+    }
     trackSiteUsageAction('scheduling_booking_reschedule');
     const coordinator = getMutationCoordinator();
     const resolvedVisitId = coordinator.resolveIdentity(visit.id);
@@ -6211,6 +6223,10 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
   }
 
   function openVisitEditor(job: ScheduleJob, date: string, visit: ScheduleVisit | null = null) {
+    if (job.enquiry_id) {
+      window.open(`/enquiries?id=${job.enquiry_id}`, '_blank', 'noopener,noreferrer');
+      return;
+    }
     trackSiteUsageAction('scheduling_booking_open');
     setVisitDraft(null);
     setVisitTarget({ job, visit, date });
@@ -6250,6 +6266,10 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
         staffingBadge={getCalendarJobStaffing(job, date, board?.assignments || [])}
         onAddVisit={() => openVisitEditor(job, date)}
         onEdit={() => {
+          if (job.enquiry_id) {
+            window.open(`/enquiries?id=${job.enquiry_id}`, '_blank', 'noopener,noreferrer');
+            return;
+          }
           trackSiteUsageAction('scheduling_job_open');
           setJobDraft(null);
           setEditingJob(job);
@@ -6780,6 +6800,10 @@ export function SchedulingManagerBoard({ userId }: SchedulingManagerBoardProps) 
                             key={`existing:${job.id}`}
                             job={job}
                             onEdit={() => {
+                              if (job.enquiry_id) {
+                                window.open(`/enquiries?id=${job.enquiry_id}`, '_blank', 'noopener,noreferrer');
+                                return;
+                              }
                               trackSiteUsageAction('scheduling_job_open');
                               setJobDraft(null);
                               setEditingJob(job);

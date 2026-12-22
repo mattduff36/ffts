@@ -58,7 +58,7 @@ const SchedulingNavPanel = dynamic(() => import('@/components/scheduling-panels/
 export function SidebarNav({ open, onToggle }: SidebarNavProps) {
   const workbooksAvailable = useContext(PilotAvailable);
   const pathname = usePathname();
-  const [schedulingPanel, setSchedulingPanel] = useState<SchedulingPanelModule | 'workbooks' | null>(null);
+  const [schedulingPanel, setSchedulingPanel] = useState<SchedulingPanelModule | 'workbooks' | 'enquiries' | null>(null);
   const panelTriggerRef = useRef<HTMLAnchorElement | null>(null);
   const { profile, isAdmin, isManager, effectiveRole, isViewingAs, isActualSuperAdmin } = useAuth();
   const { tabletModeEnabled } = useTabletMode();
@@ -587,7 +587,7 @@ export function SidebarNav({ open, onToggle }: SidebarNavProps) {
                     href={link.href}
                     title={!isExpanded ? link.label : undefined}
                     onClick={event => handleNavLinkClick(event, link.href)}
-                    aria-haspopup={pathname === '/scheduling' && (link.href === '/quotes' || link.href === '/customers') ? 'dialog' : undefined}
+                    aria-haspopup={pathname === '/scheduling' && ['/quotes','/customers','/enquiries','/workbooks'].includes(link.href) ? 'dialog' : undefined}
                     className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
                       isActive
                         ? 'bg-brand-yellow text-slate-900'
@@ -642,7 +642,7 @@ export function SidebarNav({ open, onToggle }: SidebarNavProps) {
                           ? 'bg-brand-yellow text-slate-900 [&>svg]:text-slate-900'
                           : 'text-muted-foreground hover:bg-slate-800 hover:text-white'
                       }`}
-                      aria-haspopup={pathname === '/scheduling' && (link.href === '/quotes' || link.href === '/customers') ? 'dialog' : undefined}
+                      aria-haspopup={pathname === '/scheduling' && ['/quotes','/customers','/enquiries','/workbooks'].includes(link.href) ? 'dialog' : undefined}
                     >
                       <Icon className="w-4 h-4 flex-shrink-0" />
                       <span className={`min-w-0 transition-opacity ${isExpanded ? 'duration-100' : 'duration-200'} whitespace-nowrap ${

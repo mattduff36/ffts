@@ -51,6 +51,7 @@ const clientNavigationPriorityHrefs: string[] = [
   '/projects',
   '/scheduling',
   '/scheduling/my',
+  '/enquiries',
   '/workbooks',
   '/inventory',
   '/quotes',
@@ -148,6 +149,13 @@ const baseEmployeeNavItems: NavItem[] = [
     category: 'employee'
   },
   {
+    href: '/enquiries',
+    label: 'Enquiries',
+    icon: MessageSquare,
+    module: 'scheduling',
+    category: 'employee',
+  },
+  {
     href: '/scheduling/my',
     label: 'My Schedule',
     icon: CalendarDays,
@@ -182,6 +190,7 @@ export const employeeNavItems: NavItem[] = orderNavItemsForClientPriorities(base
 const workbooksNavItem: NavItem = { href: '/workbooks', label: 'Workbooks', icon: BookOpen, module: 'scheduling' };
 
 const baseManagerNavItems: NavItem[] = [
+  { href: '/enquiries', label: 'Enquiries', icon: MessageSquare, module: 'scheduling', category: 'manager' },
   { ...workbooksNavItem, category: 'manager' },
   { 
     href: '/approvals', 
@@ -327,6 +336,7 @@ export function getFilteredEmployeeNav(
     ? orderNavItemsForClientPriorities([...employeeNavItems, { ...workbooksNavItem, category: 'employee' }])
     : employeeNavItems;
   return items.filter(item => {
+    if (item.href === '/enquiries' && (isManager || isAdmin || !workbooksAvailable)) return false;
     // For items with dropdown children, check if user has access to ANY child
     if (item.dropdownItems && item.dropdownItems.length > 0) {
       const hasAccessToAnyChild = item.dropdownItems.some(child => {
@@ -361,11 +371,10 @@ export function getFilteredNavByPermissions(
 ): NavItem[] {
 
   return items.filter((item) => {
-    if (item.href === '/workbooks' && !showWorkbooks) return false;
+    if ((item.href === '/workbooks' || item.href === '/enquiries') && !showWorkbooks) return false;
     if (isAdmin || !item.module) {
       return true;
     }
     return userPermissions.has(item.module);
   });
 }
-

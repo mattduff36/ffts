@@ -1,7 +1,7 @@
 import type { PermissionAccessLevel } from './roles';
 
 export type ScheduleJobStatus = 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
-export type ScheduleJobSource = 'sample' | 'manual' | 'quote';
+export type ScheduleJobSource = 'sample' | 'manual' | 'quote' | 'enquiry';
 export type ScheduleResourceType = 'employee' | 'plant';
 export type ScheduleVisitStatus = 'planned' | 'completed' | 'cancelled';
 
@@ -32,6 +32,7 @@ export interface ScheduleJobTag {
 export interface ScheduleJob {
   id: string;
   job_reference: string;
+  enquiry_id?: string | null;
   title: string;
   description: string | null;
   site_address: string | null;

@@ -89,6 +89,10 @@ function EmployeeJobCard({
         </div>
         {job?.source_type === 'sample' ? <span className="rounded-md border border-border px-2 py-1 text-[max(0.875rem,14px)]">Sample</span> : null}
       </div>
+      {job?.enquiry_id && visit?.status === 'planned' && (
+        <a className={`${schedulingControlStyles.outline} mt-3 inline-flex min-h-11 items-center rounded-md px-3`}
+          href={`/enquiries?id=${job.enquiry_id}`}>Open quoting enquiry</a>
+      )}
       {visit ? (
         <div className="mt-3 space-y-1 text-[max(1rem,16px)] text-foreground">
           <p className="break-words font-medium">

@@ -1,5 +1,6 @@
 import { 
   BookOpen,
+  MessageSquare,
   FileText, 
   BellRing,
   ClipboardCheck,
@@ -90,6 +91,16 @@ export const FORM_TYPES: FormType[] = [
     href: '/projects',
     listHref: '/projects',
     color: 'rams',
+    enabled: true,
+  },
+  {
+    id: 'enquiries',
+    title: 'Enquiries',
+    description: 'Quoting visits and surveys',
+    icon: MessageSquare,
+    href: '/enquiries',
+    listHref: '/enquiries',
+    color: 'scheduling',
     enabled: true,
   },
   {
@@ -225,4 +236,3 @@ export function getFormTypeByPath(path: string): FormType | undefined {
     path.startsWith(form.listHref) || path.startsWith(form.href)
   );
 }
-

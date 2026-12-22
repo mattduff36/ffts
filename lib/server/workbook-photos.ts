@@ -44,7 +44,8 @@ function photos(value: unknown): GalleryPhoto[] {
   return Object.values(value).flatMap(photos);
 }
 
-export async function showCurrentPhotos(db: FinanceDb, runs: WorkbookRun[]) {
+export async function showCurrentPhotos(db: FinanceDb, runs: WorkbookRun[], enquiry = false) {
+  const table = enquiry ? 'enquiries.photo_versions' : 'workbooks_pilot.photo_versions';
   const items = runs.flatMap((run) => photos(run.answers).map((p) => ({ run: run.id, p })));
   if (!items.length) return;
   // An older hosted installation may not yet have received the migration.
@@ -58,9 +59,9 @@ export async function showCurrentPhotos(db: FinanceDb, runs: WorkbookRun[]) {
       `
  SELECT key.i::integer,latest.thumbnail
  FROM unnest($1::uuid[],$2::text[],$3::text[]) WITH ORDINALITY AS key(run,photo,hash,i)
- JOIN LATERAL (SELECT thumbnail FROM workbooks_pilot.photo_versions v
+ JOIN LATERAL (SELECT thumbnail FROM ${table} v
  WHERE v.run_id=key.run AND v.photo_id=key.photo ORDER BY version DESC LIMIT 1) latest ON true
- WHERE EXISTS (SELECT 1 FROM workbooks_pilot.photo_versions v WHERE v.run_id=key.run AND v.photo_id=key.photo AND v.fingerprint=key.hash)`,
+ WHERE EXISTS (SELECT 1 FROM ${table} v WHERE v.run_id=key.run AND v.photo_id=key.photo AND v.fingerprint=key.hash)`,
       [items.map((x) => x.run), items.map((x) => x.p.id), items.map((x) => fingerprint(x.p.src))],
     )
   ).rows;
@@ -84,16 +85,21 @@ export async function photoAccess(
     )
   ).rows[0];
   const deny = () => new PilotError('Photo unavailable.', 404);
-  if (!row) throw deny();
-  const visible =
-    actor.admin || (actor.manager && row.owner_id === actor.id) ? row.body : crew(row.body);
+  const enquiry = !row && (await db.query("SELECT to_regclass('enquiries.surveys') AS ready")).rows[0]?.ready
+    ? await (await import('./enquiries-access')).surveyAccess(db, actor, run, write)
+    : null;
+  const body = row?.body ?? enquiry?.body;
+  if (!body) throw deny();
+  const table = enquiry ? 'enquiries.photo_versions' : 'workbooks_pilot.photo_versions';
+  const visible = (enquiry ? actor.manager : actor.admin || (actor.manager && row.owner_id === actor.id))
+    ? body : crew(body);
   const existing = photos(visible.answers).find((p) => p.id === photo);
   const versions = (
     await db.query<Version>(
       `
  SELECT v.version,v.created,v.author,v.fingerprint,v.object_path,p.full_name AS name,
  CASE WHEN v.version=0 THEN v.thumbnail END AS thumbnail
- FROM workbooks_pilot.photo_versions v LEFT JOIN public.profiles p ON p.id=v.author
+ FROM ${table} v LEFT JOIN public.profiles p ON p.id=v.author
  WHERE v.run_id=$1 AND v.photo_id=$2 ORDER BY v.version DESC`,
       [run, photo],
     )
@@ -104,13 +110,13 @@ export async function photoAccess(
   } else {
     // Unsaved additions are private to their uploader until actually attached.
     if (
-      photos(row.body.answers).some((p) => p.id === photo) ||
-      ['complete', 'stopped'].includes(row.body.stage) ||
+      photos(body.answers).some((p) => p.id === photo) ||
+      enquiry?.frozen || ['complete', 'stopped'].includes(body.stage) ||
       (versions.length && versions.at(-1)?.author !== actor.id)
     )
       throw deny();
   }
-  return { existing, versions };
+  return { existing, versions, table, frozen: enquiry?.frozen };
 }
 export function describePhotos(key: Key, versions: Version[]) {
   return versions.map((v) => ({
@@ -178,7 +184,7 @@ export async function savePhoto(
   version: number,
   upload: Awaited<ReturnType<typeof prepareUpload>>,
 ) {
-  const { versions, existing } = await photoAccess(db, actor, key, crew, true);
+  const { versions, existing, table } = await photoAccess(db, actor, key, crew, true);
   if ((versions[0]?.version ?? 0) !== version)
     throw new PilotError(
       'This image has changed. Reopen it to review the latest version before editing.',
@@ -187,7 +193,7 @@ export async function savePhoto(
   const path = key.run + '/' + key.photo + '/' + randomUUID() + '.' + upload.format;
   const insert = async (n: number, src: string, objectPath: string | null, user: string | null) => {
     await db.query(
-      `INSERT INTO workbooks_pilot.photo_versions(run_id,photo_id,version,author,object_path,thumbnail,fingerprint)
+      `INSERT INTO ${table}(run_id,photo_id,version,author,object_path,thumbnail,fingerprint)
  VALUES ($1,$2,$3,$4,$5,$6,$7)`,
       [key.run, key.photo, n, user, objectPath, src, fingerprint(src)],
     );
@@ -196,7 +202,7 @@ export async function savePhoto(
   await insert(version + 1, upload.thumbnail, path, actor.id);
   const latest = (
     await db.query<Version>(
-      `SELECT v.version,v.created,v.author,p.full_name AS name FROM workbooks_pilot.photo_versions v
+      `SELECT v.version,v.created,v.author,p.full_name AS name FROM ${table} v
  LEFT JOIN public.profiles p ON p.id=v.author WHERE v.run_id=$1 AND v.photo_id=$2 ORDER BY v.version DESC`,
       [key.run, key.photo],
     )

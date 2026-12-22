@@ -63,6 +63,7 @@ export async function POST(req: Request) {
       true,
     );
     if (!state) return unavailable();
+    if (state.frozen) throw new PilotError('This survey is read-only.', 409);
     if ((state.versions[0]?.version ?? 0) !== version)
       throw new PilotError('Another edit was saved. Reopen this image to review it.', 409);
     if (form.get('sign') === 'yes')

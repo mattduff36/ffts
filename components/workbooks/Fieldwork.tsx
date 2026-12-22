@@ -254,7 +254,7 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
     busy.current = true;
     setSaving(true);
     try {
-      await privateDraft.discard();
+      if (ownerId) await privateDraft.discard();
       await queue.current;
       if (storageKey) await deleteWorkshopDraft(storageKey);
       setDirty(false);
@@ -270,7 +270,8 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
     save: async () => {
       if (busy.current || pendingMedia) throw new Error('Wait for the current operation to finish.');
       if (recovery) throw new Error('Restore or discard your device recovery copy first.');
-      await privateDraft.save();
+      if (ownerId) await privateDraft.save();
+      else await onSave(draft);
       await queue.current;
     },
     discard: discardPrivate,
@@ -590,6 +591,7 @@ function Runner({ run, onSave, onAdvance, onStop, onReload, readOnly = false, fo
             {frozen ? 'Read only' : privateDraft.phase === 'saving' ? 'Saving private draft…' :
               privateDraft.phase === 'error' ? 'Private draft not saved. Retry before leaving.' :
                 dirty && privateDraft.phase === 'discarded' ? 'Private copy discarded. Current edits are not saved.' :
+                dirty && !ownerId ? 'Unsaved changes. Save before leaving.' :
                 dirty && privateDraft.phase === 'saved' ? 'Private draft saved to FFTS. Not submitted.' :
                   status || (!dirty ? 'Saved to FFTS.' : 'Changes pending.')}
           </span>

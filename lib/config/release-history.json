@@ -1,5 +1,37 @@
 [
   {
+    "version": "1226.4.0",
+    "updateKind": "major",
+    "title": "Help and FAQ update",
+    "description": "Use daily inspection fixtures and exercise real defect sync twice. Isolate quote calendar settings from database credentials. Isolate Fleet mileage updates and align development checks with current auth and data. Wait for both Scheduling project sources before placing a job. Load FFTS modules on demand and streamline Scheduling and Workbooks. Add on-demand Workbooks video and PDF document guides. Scope finalise write checks to the outcome handler and allow for Windows dry runs. Match Scheduling and Quotes contracts and wait for server validation.",
+    "summary": "Use daily inspection fixtures and exercise real defect sync twice. Isolate quote calendar settings from database credentials. Isolate Fleet mileage updates and align development checks with current auth and data. Wait for both Scheduling project sources before placing a job. Load FFTS modules on demand and streamline Scheduling and Workbooks. Add on-demand Workbooks video and PDF document guides. Scope finalise write checks to the outcome handler and allow for Windows dry runs. Match Scheduling and Quotes contracts and wait for server validation.",
+    "details": [
+      "Updated PDF document documents across 1 changed file.",
+      "Updated quotes, with changes to background routes, app screens, interface components, and automated tests.",
+      "Updated daily tasks, with changes to app screens and automated tests.",
+      "Updated customers, with changes to background routes, app screens, interface components, and automated tests.",
+      "Updated navigation, with changes to interface components, shared logic, and automated tests.",
+      "Updated workshop tasks, with changes to app screens and automated tests.",
+      "Updated data storage, with changes to data storage.",
+      "Added on-demand Workbooks video and PDF document guides, with changes to app screens, automated tests, and documentation."
+    ],
+    "areas": [
+      "Help and FAQ",
+      "Use daily inspection fixtures",
+      "Align development checks with current auth",
+      "Streamline Scheduling",
+      "Workbooks. Add on-demand Workbooks video",
+      "PDF document guides. Scope finalise write checks to the outcome handler",
+      "Allow for Windows dry runs. Match Scheduling",
+      "Quotes contracts",
+      "Wait for server validation"
+    ],
+    "areaKeys": [
+      "help"
+    ],
+    "pushedAt": "2026-12-22T17:04:50.374Z"
+  },
+  {
     "version": "1226.3.2",
     "updateKind": "minor",
     "title": "Navigation improvements",

@@ -2,6 +2,41 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.4.0
+
+**GIT COMMIT MESSAGE**
+`feat(help): add on-demand Workbooks video and PDF guides`
+
+**PUSHED AT**
+2026-12-22T17:04:50.374Z
+
+**WHAT CHANGED**
+Use daily inspection fixtures and exercise real defect sync twice. Isolate quote calendar settings from database credentials. Isolate Fleet mileage updates and align development checks with current auth and data. Wait for both Scheduling project sources before placing a job. Load FFTS modules on demand and streamline Scheduling and Workbooks. Add on-demand Workbooks video and PDF guides. Scope finalise write checks to the outcome handler and allow for Windows dry runs. Match Scheduling and Quotes contracts and wait for server validation.
+
+**VERSION HISTORY DETAILS**
+- Updated PDF documents across 1 changed file.
+- Updated quotes, with changes to background routes, app screens, interface components, and automated tests.
+- Updated daily tasks, with changes to app screens and automated tests.
+- Updated customers, with changes to background routes, app screens, interface components, and automated tests.
+- Updated navigation, with changes to interface components, shared logic, and automated tests.
+- Updated workshop tasks, with changes to app screens and automated tests.
+- Updated data storage, with changes to data storage.
+- Added on-demand Workbooks video and PDF guides, with changes to app screens, automated tests, and documentation.
+
+**COMMITS IN THIS RELEASE**
+- `test: use daily inspection fixtures and exercise real defect sync twice`
+- `test: isolate quote calendar settings from database credentials`
+- `test: isolate Fleet mileage updates and align development checks with current auth and data`
+- `test: wait for both Scheduling project sources before placing a job`
+- `perf: load FFTS modules on demand and streamline Scheduling and Workbooks`
+- `feat(help): add on-demand Workbooks video and PDF guides`
+- `test: scope finalise write checks to the outcome handler and allow for Windows dry runs`
+- `test: match Scheduling and Quotes contracts and wait for server validation`
+
+# Production release log
+
+Private changelog for production builds. Newest entries first.
+
 ## 1226.3.2
 
 **GIT COMMIT MESSAGE**

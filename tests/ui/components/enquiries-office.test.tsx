@@ -46,6 +46,21 @@ afterEach(() => {
 });
 
 describe('Office queue', () => {
+  it('keeps private attachments optional and enables upload only for a valid file', async () => {
+    const active = { ...item, status: 'In progress', required: [] };
+    request.mockImplementation(async (url: string) => json(url.includes('id=') ?
+      { manager: true, item: active, templates: [] } : { manager: true, cards: [active] }));
+    mount(<Enquiries />);
+    fireEvent.click(await screen.findByRole('button', { name: /ENQ-1/ }));
+    const input = await screen.findByLabelText(/Private file \(optional/);
+    const attach = screen.getByRole('button', { name: 'Attach file' }) as HTMLButtonElement;
+    expect(input.hasAttribute('required')).toBe(false);
+    expect(attach.disabled).toBe(true);
+    fireEvent.change(input, { target: { files: [new File([], 'empty.txt')] } });
+    expect(attach.disabled).toBe(true);
+    fireEvent.change(input, { target: { files: [new File(['data'], 'notes.txt')] } });
+    expect(attach.disabled).toBe(false);
+  });
   it.each([true, false])('keeps search and filter on return, panel=%s', async panel => {
     const lists: URLSearchParams[] = [];
     request.mockImplementation(async (url: string) => {

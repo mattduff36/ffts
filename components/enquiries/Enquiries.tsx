@@ -195,14 +195,7 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
         <div className={box}>
           <h3 className="font-semibold">Private attachments</h3>
           {item.files.map(file => <a key={file.id} download className="block py-2 underline" href={`/api/enquiries?id=${item.id}&file=${file.id}`}>{file.name}</a>)}
-          {active(item.status) && <form className="flex flex-wrap gap-2" onSubmit={e => {
-            e.preventDefault();
-            const file = new FormData(e.currentTarget).get('file');
-            if (file instanceof File) void save({ action: 'file', name: file.name }, file);
-          }}>
-            <label>Private file (up to 4 MB)<Input type="file" name="file" aria-label="Private file up to 4 MB" className="min-w-48 flex-1" required /></label>
-            <Button className={styles.outline}>Attach file (4 MB max)</Button>
-          </form>}
+          {active(item.status) && <AttachmentForm key={item.id + ':' + item.files.length} save={save} />}
         </div>
         <div className={box}>
           <h3 className="font-semibold">Survey workbooks</h3>
@@ -220,6 +213,21 @@ export default function Enquiries({ panel = false }: { panel?: boolean }) {
         </PanelAccess>}
       </fieldset>}
   </div>;
+}
+
+function AttachmentForm({ save }: { save: Save }) {
+  const [file, setFile] = useState<File>();
+  const invalid = file && (!file.size || file.size > 4_000_000);
+  return <form className="flex flex-wrap items-end gap-2" onSubmit={e => {
+    e.preventDefault();
+    if (file && !invalid) void save({ action: 'file', name: file.name }, file);
+  }}>
+    <label>Private file (optional, up to 4 MB)
+      <Input type="file" name="file" className="min-w-48 flex-1" onChange={e => setFile(e.target.files?.[0])} />
+    </label>
+    <Button type="submit" className={styles.outline} disabled={!file || invalid}>Attach file</Button>
+    {invalid && <p role="alert">Choose a non-empty file up to 4 MB.</p>}
+  </form>;
 }
 
 function Summary({ item }: { item: Enquiry }) {

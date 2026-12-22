@@ -59,7 +59,9 @@ export async function finishBooking(db: FinanceDb, actor: Actor, row: RecordRow,
   if (!row.job_id) return;
   await db.query("SET LOCAL ffts.enquiry_booking = 'on'");
   const status = complete ? 'completed' : 'cancelled';
-  await db.query(`UPDATE public.schedule_visits SET status=$2,updated_by=$3,enquiry_released_at=CASE WHEN $2='completed' THEN now() END WHERE id=$1`, [row.visit_id, status, actor.id]);
+  await db.query(`UPDATE public.schedule_visits SET status=$2,updated_by=$3,
+    enquiry_released_at=CASE WHEN $4::boolean THEN now() END WHERE id=$1`,
+    [row.visit_id, status, actor.id, complete]);
   await db.query('UPDATE public.schedule_jobs SET status=$2,updated_by=$3 WHERE id=$1', [row.job_id, status, actor.id]);
   if (!complete) {
     await db.query('DELETE FROM public.schedule_employee_assignments WHERE job_id=$1', [row.job_id]);

@@ -154,6 +154,14 @@ describe('Enquiries surveys, completion and handover', () => {
     await expect(change(db, actor, row.id, token, 'req', { action: 'complete' })).rejects.toMatchObject({ status: 409 });
     expect(statements()).not.toContain("status='Complete'");
   });
+  it.each(['complete', 'cancel'] as const)('binds the visit release separately from the varchar status on %s', async action => {
+    const { db, query } = database({ ...row, job_id: 'job', visit_id: 'visit' },
+      sql => sql.includes('FROM enquiries.surveys') ? [{ template: 'tree', submitted: true }] : []);
+    const actor = action === 'complete' ? field : office;
+    await change(db, actor, row.id, token, 'req', { action });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('CASE WHEN $4::boolean'),
+      ['visit', action === 'complete' ? 'completed' : 'cancelled', actor.id, action === 'complete']);
+  });
   it('allows explicit desktop completion without a visit and replays the same request exactly once', async () => {
     const previous: { fingerprint?: unknown } = {};
     const { db, query, statements } = database({ ...row, status: 'New', people: [] }, sql =>
